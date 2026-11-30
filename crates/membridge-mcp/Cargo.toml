@@ -1,0 +1,16 @@
+[package]
+name = "membridge-mcp"
+description = "MCP stdio adapter exposing the membridge 5-call memory contract"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "membridge-mcp"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true

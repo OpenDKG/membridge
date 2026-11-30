@@ -1,0 +1,16 @@
+[package]
+name = "membridge-sign"
+description = "Curator CLI for signing membridge baseline snapshot bundles"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "membridge-sign"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
