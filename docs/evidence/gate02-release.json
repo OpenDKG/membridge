@@ -1,0 +1,134 @@
+﻿{
+    "schema_version":  1,
+    "run_id":  "1796079551919",
+    "started_at_unix_ms":  1796079551919,
+    "passed":  true,
+    "error":  null,
+    "environment":  {
+                        "os":  "windows",
+                        "arch":  "x86_64",
+                        "family":  "windows",
+                        "debug_build":  false,
+                        "package_version":  "0.0.0",
+                        "executable":  "gate02.exe (release, local Windows 11 run)",
+                        "executable_bytes":  2548736,
+                        "sqlite_version":  "3.54.1",
+                        "sqlite_source_id":  "2026-10-16 14:45:20 555e07ef33f69a0957d24d8e555b702464a131d6f1607f4c3c1e4551e8e6ca76",
+                        "cipher":  "chacha20",
+                        "cipher_version":  null
+                    },
+    "checks":  [
+                   {
+                       "name":  "dpapi_roundtrip",
+                       "passed":  true,
+                       "detail":  "unprotected 32 bytes"
+                   },
+                   {
+                       "name":  "encrypted_open",
+                       "passed":  true,
+                       "detail":  "key applied before first header read"
+                   },
+                   {
+                       "name":  "wal_mode",
+                       "passed":  true,
+                       "detail":  "journal_mode=wal"
+                   },
+                   {
+                       "name":  "cipher_reported",
+                       "passed":  true,
+                       "detail":  "cipher=Some(\"chacha20\") version=None"
+                   },
+                   {
+                       "name":  "fts5_schema",
+                       "passed":  true,
+                       "detail":  "external-content FTS5 table and triggers created"
+                   },
+                   {
+                       "name":  "rows_persisted",
+                       "passed":  true,
+                       "detail":  "memories=3"
+                   },
+                   {
+                       "name":  "fts_known_unrestricted tool",
+                       "passed":  true,
+                       "detail":  "escaped=Some(\"\\\"unrestricted\\\" AND \\\"tool\\\"\") matches=1 expected=1"
+                   },
+                   {
+                       "name":  "fts_known_security",
+                       "passed":  true,
+                       "detail":  "escaped=Some(\"\\\"security\\\"\") matches=1 expected=1"
+                   },
+                   {
+                       "name":  "fts_known_Ð¼ÐµÐ¼Ð¾Ñ€Ð¸Ñ˜Ð°",
+                       "passed":  true,
+                       "detail":  "escaped=Some(\"\\\"Ð¼ÐµÐ¼Ð¾Ñ€Ð¸Ñ˜Ð°\\\"\") matches=1 expected=1"
+                   },
+                   {
+                       "name":  "fts_known_does-not-exist-anywhere",
+                       "passed":  true,
+                       "detail":  "escaped=Some(\"\\\"does\\\" AND \\\"not\\\" AND \\\"exist\\\" AND \\\"anywhere\\\"\") matches=0 expected=0"
+                   },
+                   {
+                       "name":  "fts5_operator_fuzz",
+                       "passed":  true,
+                       "detail":  "21 fixed hostile inputs; failures=[]"
+                   },
+                   {
+                       "name":  "fts5_random_fuzz",
+                       "passed":  true,
+                       "detail":  "256 generated inputs; failures=[]"
+                   },
+                   {
+                       "name":  "fts5_injection_neutralized",
+                       "passed":  true,
+                       "detail":  "input=\"x\u0027 OR 1=1 --\" escaped=\"\\\"x\\\" AND \\\"OR\\\" AND \\\"1\\\" AND \\\"1\\\"\" matches=0"
+                   },
+                   {
+                       "name":  "wal_file_present",
+                       "passed":  true,
+                       "detail":  "65952 bytes at artifacts/gate02\\run-1796079551919\\gate02.db-wal"
+                   },
+                   {
+                       "name":  "clean_close",
+                       "passed":  true,
+                       "detail":  "database closed cleanly"
+                   },
+                   {
+                       "name":  "encrypted_header",
+                       "passed":  true,
+                       "detail":  "header=f0b45d4b53a444976cc1438d0fcdc391"
+                   },
+                   {
+                       "name":  "no_plaintext_marker",
+                       "passed":  true,
+                       "detail":  "known record title absent from the database file"
+                   },
+                   {
+                       "name":  "reopen_same_key",
+                       "passed":  true,
+                       "detail":  "memories=3"
+                   },
+                   {
+                       "name":  "reopen_fts",
+                       "passed":  true,
+                       "detail":  "matches=1"
+                   },
+                   {
+                       "name":  "wrong_key_rejected",
+                       "passed":  true,
+                       "detail":  "open failed as expected: sqlite error 26: file is not a database"
+                   }
+               ],
+    "metrics":  {
+                    "dpapi_roundtrip_ms":  0,
+                    "open_ms":  49,
+                    "schema_ms":  210,
+                    "insert_ms":  32,
+                    "fts_fuzz_ms":  304,
+                    "reopen_ms":  48,
+                    "database_bytes":  28672,
+                    "wal_bytes":  65952,
+                    "total_checks":  20,
+                    "passed_checks":  20
+                }
+}
