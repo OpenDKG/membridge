@@ -92,7 +92,10 @@ mod tests {
 
     #[test]
     fn supports_unicode_words() {
-        assert_eq!(escape("белешка памћење"), Some("\"белешка\" AND \"памћење\"".to_owned()));
+        assert_eq!(
+            escape("белешка памћење"),
+            Some("\"белешка\" AND \"памћење\"".to_owned())
+        );
     }
 
     #[test]

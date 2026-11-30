@@ -113,7 +113,9 @@ mod platform {
         }
 
         let bytes = unsafe {
-            Zeroizing::new(std::slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec())
+            Zeroizing::new(
+                std::slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec(),
+            )
         };
 
         unsafe {

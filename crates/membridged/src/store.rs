@@ -93,9 +93,7 @@ impl Store {
 
         let flags =
             ffi::SQLITE_OPEN_READWRITE | ffi::SQLITE_OPEN_CREATE | ffi::SQLITE_OPEN_FULLMUTEX;
-        let rc = unsafe {
-            ffi::sqlite3_open_v2(c_path.as_ptr(), &mut db, flags, ptr::null())
-        };
+        let rc = unsafe { ffi::sqlite3_open_v2(c_path.as_ptr(), &mut db, flags, ptr::null()) };
 
         if rc != ffi::SQLITE_OK {
             let message = if db.is_null() {
@@ -119,7 +117,9 @@ impl Store {
         let rc = unsafe { ffi::sqlite3_busy_timeout(store.db, 5_000) };
         store.ensure(rc)?;
 
-        let rc = unsafe { ffi::sqlite3_key(store.db, key.as_ptr().cast::<c_void>(), key.len() as c_int) };
+        let rc = unsafe {
+            ffi::sqlite3_key(store.db, key.as_ptr().cast::<c_void>(), key.len() as c_int)
+        };
         store.ensure(rc)?;
 
         // Force a header read now. A wrong key fails here rather than later in
@@ -174,7 +174,12 @@ impl Store {
             match statement.step()? {
                 ffi::SQLITE_DONE => break,
                 ffi::SQLITE_ROW => continue,
-                code => return Err(StoreError::Sqlite { code, message: unsafe { errmsg(self.db) } }),
+                code => {
+                    return Err(StoreError::Sqlite {
+                        code,
+                        message: unsafe { errmsg(self.db) },
+                    });
+                }
             }
         }
 
@@ -204,7 +209,12 @@ impl Store {
                     rows.push(row);
                 }
                 ffi::SQLITE_DONE => break,
-                code => return Err(StoreError::Sqlite { code, message: unsafe { errmsg(self.db) } }),
+                code => {
+                    return Err(StoreError::Sqlite {
+                        code,
+                        message: unsafe { errmsg(self.db) },
+                    });
+                }
             }
         }
 
@@ -280,13 +290,15 @@ impl Statement {
     fn prepare(db: *mut ffi::sqlite3, sql: &str) -> Result<Self, StoreError> {
         let c_sql = CString::new(sql)?;
         let mut stmt = ptr::null_mut();
-        let rc = unsafe {
-            ffi::sqlite3_prepare_v2(db, c_sql.as_ptr(), -1, &mut stmt, ptr::null_mut())
-        };
+        let rc =
+            unsafe { ffi::sqlite3_prepare_v2(db, c_sql.as_ptr(), -1, &mut stmt, ptr::null_mut()) };
         if rc == ffi::SQLITE_OK {
             Ok(Self { stmt, db })
         } else {
-            Err(StoreError::Sqlite { code: rc, message: unsafe { errmsg(db) } })
+            Err(StoreError::Sqlite {
+                code: rc,
+                message: unsafe { errmsg(db) },
+            })
         }
     }
 
@@ -332,7 +344,10 @@ impl Statement {
                 }
             };
             if rc != ffi::SQLITE_OK {
-                return Err(StoreError::Sqlite { code: rc, message: unsafe { errmsg(self.db) } });
+                return Err(StoreError::Sqlite {
+                    code: rc,
+                    message: unsafe { errmsg(self.db) },
+                });
             }
         }
 
@@ -344,7 +359,10 @@ impl Statement {
         if rc == ffi::SQLITE_ROW || rc == ffi::SQLITE_DONE {
             Ok(rc)
         } else {
-            Err(StoreError::Sqlite { code: rc, message: unsafe { errmsg(self.db) } })
+            Err(StoreError::Sqlite {
+                code: rc,
+                message: unsafe { errmsg(self.db) },
+            })
         }
     }
 
@@ -354,7 +372,10 @@ impl Statement {
         if rc == ffi::SQLITE_OK {
             Ok(())
         } else {
-            Err(StoreError::Sqlite { code: rc, message: unsafe { errmsg(self.db) } })
+            Err(StoreError::Sqlite {
+                code: rc,
+                message: unsafe { errmsg(self.db) },
+            })
         }
     }
 }
@@ -405,6 +426,8 @@ unsafe fn errmsg(db: *mut ffi::sqlite3) -> String {
     if pointer.is_null() {
         "unknown sqlite error".to_owned()
     } else {
-        unsafe { CStr::from_ptr(pointer) }.to_string_lossy().into_owned()
+        unsafe { CStr::from_ptr(pointer) }
+            .to_string_lossy()
+            .into_owned()
     }
 }

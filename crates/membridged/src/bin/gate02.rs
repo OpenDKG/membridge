@@ -5,7 +5,7 @@
 //! fails.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
@@ -193,7 +193,11 @@ fn run_spike(args: &Args, report: &mut Report) -> Result<()> {
     let open_started = Instant::now();
     let store = Store::open_encrypted(&db_path, &key).context("open encrypted database")?;
     report.metrics.open_ms = open_started.elapsed().as_millis();
-    report.check("encrypted_open", true, "key applied before first header read");
+    report.check(
+        "encrypted_open",
+        true,
+        "key applied before first header read",
+    );
 
     let journal_mode = store
         .query_text("PRAGMA journal_mode=WAL", &[])
@@ -263,7 +267,11 @@ fn run_spike(args: &Args, report: &mut Report) -> Result<()> {
         )
         .context("create memories + FTS5 schema")?;
     report.metrics.schema_ms = schema_started.elapsed().as_millis();
-    report.check("fts5_schema", true, "external-content FTS5 table and triggers created");
+    report.check(
+        "fts5_schema",
+        true,
+        "external-content FTS5 table and triggers created",
+    );
 
     let insert_started = Instant::now();
     let records = [
@@ -364,24 +372,29 @@ fn run_spike(args: &Args, report: &mut Report) -> Result<()> {
 
     let mut failures = Vec::new();
     for input in operator_inputs {
-        if let Some(query) = fts::escape(input) {
-            if let Err(error) = fts_count(&store, &query) {
-                failures.push(format!("{input:?} -> {query:?}: {error}"));
-            }
+        let Some(query) = fts::escape(input) else {
+            continue;
+        };
+        if let Err(error) = fts_count(&store, &query) {
+            failures.push(format!("{input:?} -> {query:?}: {error}"));
         }
     }
     report.check(
         "fts5_operator_fuzz",
         failures.is_empty(),
-        format!("{} fixed hostile inputs; failures={failures:?}", operator_inputs.len()),
+        format!(
+            "{} fixed hostile inputs; failures={failures:?}",
+            operator_inputs.len()
+        ),
     );
 
     let mut random_failures = Vec::new();
     for input in pseudo_random_inputs(256) {
-        if let Some(query) = fts::escape(&input) {
-            if let Err(error) = fts_count(&store, &query) {
-                random_failures.push(format!("{input:?} -> {query:?}: {error}"));
-            }
+        let Some(query) = fts::escape(&input) else {
+            continue;
+        };
+        if let Err(error) = fts_count(&store, &query) {
+            random_failures.push(format!("{input:?} -> {query:?}: {error}"));
         }
     }
     report.check(
@@ -405,7 +418,11 @@ fn run_spike(args: &Args, report: &mut Report) -> Result<()> {
     report.check(
         "wal_file_present",
         report.metrics.wal_bytes > 0,
-        format!("{} bytes at {}", report.metrics.wal_bytes, wal_path.display()),
+        format!(
+            "{} bytes at {}",
+            report.metrics.wal_bytes,
+            wal_path.display()
+        ),
     );
 
     store.close().context("close encrypted database")?;
@@ -451,7 +468,11 @@ fn run_spike(args: &Args, report: &mut Report) -> Result<()> {
     match Store::open_encrypted(&db_path, &wrong_key) {
         Ok(store) => {
             let _ = store.close();
-            report.check("wrong_key_rejected", false, "wrong key unexpectedly opened the database");
+            report.check(
+                "wrong_key_rejected",
+                false,
+                "wrong key unexpectedly opened the database",
+            );
         }
         Err(error) => {
             report.check(
@@ -488,9 +509,9 @@ fn query_optional_text(store: &Store, sql: &str) -> Result<Option<String>> {
 
 fn pseudo_random_inputs(count: usize) -> Vec<String> {
     const ALPHABET: &[char] = &[
-        'a', 'b', 'c', 'X', 'Y', 'Z', '0', '1', '9', ' ', '_', '-', '*', '"', '\'', '^', ':',
-        '(', ')', '[', ']', '{', '}', '|', '\\', '/', 'A', 'N', 'D', 'O', 'R', 'N', 'E', 'T',
-        'ж', 'љ', '😀', '\n', '\t', '\0',
+        'a', 'b', 'c', 'X', 'Y', 'Z', '0', '1', '9', ' ', '_', '-', '*', '"', '\'', '^', ':', '(',
+        ')', '[', ']', '{', '}', '|', '\\', '/', 'A', 'N', 'D', 'O', 'R', 'N', 'E', 'T', 'ж', 'љ',
+        '😀', '\n', '\t', '\0',
     ];
 
     let mut state = 0x9E37_79B9_7F4A_7C15_u64;
@@ -543,7 +564,10 @@ fn render_markdown(report: &Report) -> String {
     output.push_str("# Gate 0.2 report\n\n");
     output.push_str(&format!("- Run: `{}`\n", report.run_id));
     output.push_str(&format!("- Passed: `{}`\n", report.passed));
-    output.push_str(&format!("- SQLite: `{}`\n", report.environment.sqlite_version));
+    output.push_str(&format!(
+        "- SQLite: `{}`\n",
+        report.environment.sqlite_version
+    ));
     output.push_str(&format!(
         "- Cipher: `{:?}` / `{:?}`\n",
         report.environment.cipher, report.environment.cipher_version
@@ -610,13 +634,4 @@ fn now_ms() -> u128 {
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_millis())
         .unwrap_or(0)
-}
-
-#[allow(dead_code)]
-fn assert_file_exists(path: &Path) -> Result<()> {
-    if path.is_file() {
-        Ok(())
-    } else {
-        bail!("expected file at {}", path.display())
-    }
 }
