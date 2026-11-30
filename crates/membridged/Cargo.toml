@@ -1,0 +1,39 @@
+[package]
+name = "membridged"
+description = "Local-first encrypted memory daemon for the membridge 5-call bridge"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[lib]
+name = "membridge"
+path = "src/lib.rs"
+
+[[bin]]
+name = "membridged"
+path = "src/main.rs"
+
+[[bin]]
+name = "gate02"
+path = "src/bin/gate02.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+hex.workspace = true
+membridge-sqlite3mc-sys.workspace = true
+rand.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+zeroize.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Security_Cryptography",
+] }
