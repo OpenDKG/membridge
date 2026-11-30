@@ -1,0 +1,14 @@
+{
+  "name": "@opendkg/membridge-conformance",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Live Gate 0.1 conformance runner for a real OriginTrail DKG V10 node",
+  "scripts": {
+    "run": "node run.mjs",
+    "run:publish": "node run.mjs --attempt-publish"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  }
+}
