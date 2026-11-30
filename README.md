@@ -10,8 +10,15 @@ an explicit `share` or `publish` request.
 ## Status
 
 Phase 0 — conformance and storage spikes. The v1.0 production surface is not
-implemented yet. See [docs/PHASE_0_REPORT.md](docs/PHASE_0_REPORT.md) for the
-current gate results.
+implemented yet.
+
+| Gate | Status |
+|---|---|
+| 0.1 — live DKG V10.1.3 contract | PARTIAL: off-chain lifecycle passes; live publish blocked by the test node's funding/RPC state |
+| 0.2 — Windows encrypted SQLite/FTS5/DPAPI | PASS: 20/20 checks |
+
+See [docs/PHASE_0_REPORT.md](docs/PHASE_0_REPORT.md) for evidence and
+[docs/DKG_V10_COMPAT.md](docs/DKG_V10_COMPAT.md) for the exact node contract.
 
 ## Scope (v1.0 MVP)
 
@@ -25,6 +32,15 @@ current gate results.
 
 Deliberately deferred to v1.1: Linux, Python SDK, delta snapshots, client-side
 EIP-712 signing, publish relay, auto-updater.
+
+## Documentation
+
+- [Architecture](docs/ARCHITECTURE.md)
+- [Security and privacy model](docs/SECURITY.md)
+- [Five-call contract](docs/API_CONTRACT.md)
+- [DKG V10 compatibility](docs/DKG_V10_COMPAT.md)
+- [Phase 0 report](docs/PHASE_0_REPORT.md)
+- [Phase 0 verification plan](docs/PHASE_0_TEST_PLAN.md)
 
 ## Repository layout
 
@@ -44,7 +60,14 @@ docs/               gates, compatibility, security and design notes
 
 ```powershell
 cargo build --workspace
-npm --prefix sdks/ts test
+npm --prefix sdks/ts install
+npm --prefix sdks/ts run build
+```
+
+Full local verification, including the Gate 0.2 spike:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/verify.ps1
 ```
 
 ## Compatibility and naming
