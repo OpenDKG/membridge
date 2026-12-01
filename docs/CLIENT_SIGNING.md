@@ -22,6 +22,10 @@ membridge-sign eip712-verify `
 membridge-sign eip712-digest `
   --typed-data typed-data.json `
   --expect 0x...
+
+membridge-sign v10-merkle `
+  --quads quads.json `
+  --expect 0x...
 ```
 
 - The private key file contains 64 hex characters and is written once with the
@@ -76,13 +80,15 @@ struct:  AuthorAttestation(bytes32 merkleRoot, address authorAddress,
                            uint8 schemeVersion, uint256 reservedKaId)
 ```
 
-`eip712Digest` from the node matched the local digest exactly. The check is
-reproducible with `scripts/eip712-parity.mjs`; it creates a draft, finalizes it,
-compares the digest and discards the draft without sharing or publishing.
+`eip712Digest` from the node matched the local digest exactly. The same parity
+script also computes the V10 public triple/Merkle commitment with
+`membridge-sign v10-merkle`; it matched the node's `merkleRoot` for a
+one-quad draft. The draft is discarded without sharing or publishing.
 Evidence: [`docs/evidence/v10-eip712-parity.json`](evidence/v10-eip712-parity.json).
 
-Still node-side: V10 RDF canonicalization and the assertion Merkle root. A
-self-sovereign client must reproduce `merkleRoot` from the same quads before it
-can sign without a node-produced seal. Until that parity work lands, the
-supported client mode is: let the node finalize, verify its digest, then sign
-the attested typed data if needed.
+The public-Merkle calculator supports already-canonical N-Triples terms,
+byte-sorted/deduplicated leaves, odd-leaf duplication and the no-private-data
+sentinel. Still node-side: RDFC-1.0 blank-node canonicalization, literal
+value-space normalization beyond the canonical input form, and private
+sub-roots. For those graphs, let the node produce `merkleRoot` and finalize,
+then verify the digest before using the signature.

@@ -25,9 +25,9 @@ verified, so both Phase 0 gates are green.
   and integration tests.
 - Signed delta snapshots landed: signed `kind: delta` + `baseVersion`, atomic
   upsert/delete application and stale-base rejection.
-- Client-side EIP-712 `AuthorAttestation` typed-data parity is verified against
-  a live finalize; V10 RDF canonicalization/Merkle root generation remains
-  node-side and is a separate spike.
+- Client-side EIP-712 `AuthorAttestation` typed-data and simple public-Merkle
+  parity are verified against a live finalize; RDFC-1.0 blank-node/private-root
+  parity remains node-side.
 - Linux build/test CI and Argon2id passphrase key fallback landed; Secret
   Service keyring remains future work.
 - Issue `OpenDKG/membridge#5` is resolved and closed.
@@ -103,8 +103,8 @@ Next priority order:
 
 1. **Release-operator certificate** — provide the OV/EV Authenticode PFX secret
    and optionally an MSI; the signing/packaging code is already in place.
-2. **Remaining v1.1 deferrals** — Secret Service keyring and client-side V10
-   RDF canonicalization/Merkle root generation.
+2. **Remaining v1.1 deferrals** — Secret Service keyring and RDFC-1.0
+   blank-node/private-root parity for client-side commitments.
 
 Acceptance for the local-first slice:
 
