@@ -27,6 +27,7 @@ flate2.workspace = true
 hex.workspace = true
 membridge-sqlite3mc-sys.workspace = true
 rand.workspace = true
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
 ring.workspace = true
 ryu.workspace = true
 serde.workspace = true

@@ -227,20 +227,20 @@ struct HttpUrl {
     host: String,
     port: u16,
     prefix: String,
+    https: bool,
 }
 
 impl HttpUrl {
     fn parse(raw: &str) -> Result<Self, String> {
         let raw = raw.trim().trim_end_matches('/');
-        let rest = if let Some(rest) = raw.strip_prefix("http://") {
-            rest
-        } else if raw.starts_with("https://") {
-            return Err(
-                "this build probes http DKG nodes only; configure a local http node".to_owned(),
-            );
+        let (rest, https) = if let Some(rest) = raw.strip_prefix("http://") {
+            (rest, false)
+        } else if let Some(rest) = raw.strip_prefix("https://") {
+            (rest, true)
         } else {
-            return Err("node URL must start with http://".to_owned());
+            return Err("node URL must start with http:// or https://".to_owned());
         };
+        let default_port = if https { 443 } else { 80 };
 
         let (authority, prefix) = match rest.split_once('/') {
             Some((authority, path)) => (authority, format!("/{path}")),
@@ -258,7 +258,7 @@ impl HttpUrl {
                 Some(port) => port
                     .parse::<u16>()
                     .map_err(|_| "node URL has an invalid port".to_owned())?,
-                None if after.is_empty() => 80,
+                None if after.is_empty() => default_port,
                 None => return Err("node URL has an invalid IPv6 authority".to_owned()),
             };
             (host.to_owned(), port)
@@ -269,7 +269,7 @@ impl HttpUrl {
                     port.parse::<u16>()
                         .map_err(|_| "node URL has an invalid port".to_owned())?,
                 ),
-                None => (authority.to_owned(), 80),
+                None => (authority.to_owned(), default_port),
             }
         };
 
@@ -277,7 +277,12 @@ impl HttpUrl {
             return Err("node URL has an empty host".to_owned());
         }
 
-        Ok(Self { host, port, prefix })
+        Ok(Self {
+            host,
+            port,
+            prefix,
+            https,
+        })
     }
 
     fn socket_addrs(&self) -> Result<Vec<SocketAddr>, String> {
@@ -296,6 +301,10 @@ fn send_json(
     body: Option<&Value>,
     timeout: Duration,
 ) -> Result<(u16, Value), String> {
+    if url.https {
+        return send_json_tls(url, method, route, token, body, timeout);
+    }
+
     let addrs = url.socket_addrs()?;
     let mut stream = None;
     for addr in addrs {
@@ -360,6 +369,50 @@ fn send_json(
     }
 
     parse_response(&response)
+}
+
+fn send_json_tls(
+    url: &HttpUrl,
+    method: &str,
+    route: &str,
+    token: Option<&str>,
+    body: Option<&Value>,
+    timeout: Duration,
+) -> Result<(u16, Value), String> {
+    let client = reqwest::blocking::Client::builder()
+        .timeout(timeout)
+        .build()
+        .map_err(|_| "DKG node TLS client could not be created".to_owned())?;
+    let method = reqwest::Method::from_bytes(method.as_bytes())
+        .map_err(|_| "DKG node request method is invalid".to_owned())?;
+    let target = format!("https://{}:{}{}{route}", url.host, url.port, url.prefix);
+    let mut request = client
+        .request(method, target)
+        .header(reqwest::header::ACCEPT, "application/json");
+    if let Some(token) = token {
+        request = request.bearer_auth(token);
+    }
+    if let Some(body) = body {
+        let encoded = serde_json::to_string(body)
+            .map_err(|_| "DKG node request body could not be serialized".to_owned())?;
+        request = request
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .body(encoded);
+    }
+
+    let response = request
+        .send()
+        .map_err(|_| "DKG node TLS request failed".to_owned())?;
+    let status = response.status().as_u16();
+    let text = response
+        .text()
+        .map_err(|_| "DKG node TLS response could not be read".to_owned())?;
+    if text.is_empty() {
+        return Ok((status, Value::Null));
+    }
+    let value = serde_json::from_str(&text)
+        .map_err(|_| "DKG node returned a non-JSON response".to_owned())?;
+    Ok((status, value))
 }
 
 fn parse_response(response: &[u8]) -> Result<(u16, Value), String> {
@@ -453,7 +506,9 @@ mod tests {
         let url = HttpUrl::parse("http://localhost:9200/base/").unwrap();
         assert_eq!(url.prefix, "/base");
 
-        assert!(HttpUrl::parse("https://node.example").is_err());
+        let url = HttpUrl::parse("https://node.example").unwrap();
+        assert!(url.https);
+        assert_eq!(url.port, 443);
         assert!(HttpUrl::parse("ftp://node.example").is_err());
     }
 
