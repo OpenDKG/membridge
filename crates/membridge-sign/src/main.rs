@@ -6,10 +6,11 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{Context, Result, bail};
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 use membridge::jcs;
 use membridge::snapshot::{
-    KeyRegistry, RegistryKey, SnapshotRecord, generate_keypair, load_keypair, sign_bundle,
+    KeyRegistry, RegistryKey, SnapshotKind, SnapshotRecord, generate_keypair, load_keypair,
+    sign_bundle_with_options,
 };
 use ring::signature::{ED25519, UnparsedPublicKey};
 use serde_json::Value;
@@ -145,6 +146,20 @@ struct SignArgs {
     /// Optional RFC 3339 expiry time.
     #[arg(long)]
     expires_at: Option<String>,
+
+    /// Full baseline or delta over an applied version.
+    #[arg(long, value_enum, default_value_t = BundleKindArg::Full)]
+    kind: BundleKindArg,
+
+    /// Active version this delta applies to.
+    #[arg(long)]
+    base_version: Option<i64>,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum BundleKindArg {
+    Full,
+    Delta,
 }
 
 fn main() -> ExitCode {
@@ -337,10 +352,16 @@ fn sign(args: &SignArgs) -> Result<()> {
     );
     let key_pair = load_keypair(private.as_slice()).context("load private key")?;
     let records = read_records(&args.records)?;
-    let bundle = sign_bundle(
+    let kind = match args.kind {
+        BundleKindArg::Full => SnapshotKind::Full,
+        BundleKindArg::Delta => SnapshotKind::Delta,
+    };
+    let bundle = sign_bundle_with_options(
         &key_pair,
         &args.key_id,
         args.version,
+        kind,
+        args.base_version,
         records,
         args.issued_at.clone(),
         args.expires_at.clone(),

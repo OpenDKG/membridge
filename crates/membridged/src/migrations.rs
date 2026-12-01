@@ -166,6 +166,14 @@ pub const MIGRATIONS: &[Migration] = &[
             CREATE INDEX snapshot_records_key_idx ON snapshot_records(key);
         "#,
     },
+    Migration {
+        version: 3,
+        name: "snapshot_deltas",
+        sql: r#"
+            ALTER TABLE snapshot_manifests ADD COLUMN kind TEXT NOT NULL DEFAULT 'full';
+            ALTER TABLE snapshot_manifests ADD COLUMN base_version INTEGER;
+        "#,
+    },
 ];
 
 /// Apply every pending migration and verify every applied checksum.

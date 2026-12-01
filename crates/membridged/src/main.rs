@@ -317,6 +317,10 @@ fn verify_files(bundle: &PathBuf, keys: &PathBuf) -> Result<membridge::snapshot:
 fn print_snapshot_summary(snapshot: &membridge::snapshot::VerifiedSnapshot) {
     println!("snapshot: {}", snapshot.manifest.snapshot_id);
     println!("version: {}", snapshot.manifest.version);
+    println!("kind: {}", snapshot.manifest.kind.as_str());
+    if let Some(base) = snapshot.manifest.base_version {
+        println!("baseVersion: {base}");
+    }
     println!("key: {}", snapshot.manifest.key_id);
     println!("records: {}", snapshot.manifest.record_count);
     println!("issued: {}", snapshot.manifest.issued_at);

@@ -11,7 +11,9 @@ use crate::fts;
 use crate::ids;
 use crate::jcs::{self, JcsError};
 use crate::migrations::{self, MigrationError};
-use crate::snapshot::{SnapshotError, SnapshotRecord, VerifiedSnapshot};
+use crate::snapshot::{
+    SnapshotError, SnapshotKind, SnapshotOperation, SnapshotRecord, VerifiedSnapshot,
+};
 use crate::store::{Cell, Store, StoreError, Value as SqlValue};
 use crate::time::now_rfc3339;
 
@@ -266,6 +268,8 @@ pub struct SnapshotStatus {
     pub record_count: i64,
     pub bundle_sha256: String,
     pub rules_status: &'static str,
+    pub kind: SnapshotKind,
+    pub base_version: Option<i64>,
 }
 
 /// A claimed outbox job handed to the worker.
@@ -925,6 +929,25 @@ impl Database {
 
     /// Verify-apply a signed snapshot atomically.
     pub fn apply_snapshot(&self, snapshot: &VerifiedSnapshot) -> Result<(), DbError> {
+        let active = self.active_snapshot()?;
+        if snapshot.manifest.kind == SnapshotKind::Delta {
+            let Some(active) = &active else {
+                return Err(SnapshotError::DeltaBase {
+                    expected: snapshot.manifest.base_version.unwrap_or(0),
+                    actual: 0,
+                }
+                .into());
+            };
+            let expected = snapshot.manifest.base_version.unwrap_or(0);
+            if expected != active.version {
+                return Err(SnapshotError::DeltaBase {
+                    expected,
+                    actual: active.version,
+                }
+                .into());
+            }
+        }
+
         let max_version = self.store.query_i64(
             "SELECT COALESCE(MAX(version), 0) FROM snapshot_manifests",
             &[],
@@ -942,17 +965,20 @@ impl Database {
         let audit_metadata = json!({
             "snapshotId": manifest.snapshot_id,
             "version": manifest.version,
+            "kind": manifest.kind.as_str(),
+            "baseVersion": manifest.base_version,
             "keyId": manifest.key_id,
             "bundleSha256": snapshot.bundle_sha256,
         })
         .to_string();
+        let active_snapshot_id = active.as_ref().map(|active| active.snapshot_id.clone());
 
         self.store.transaction(|tx| {
             tx.execute(
                 "INSERT INTO snapshot_manifests(
                     snapshot_id, key_id, version, issued_at, expires_at, record_count,
-                    signature, bundle_sha256, verified_at, active
-                 ) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 0)",
+                    signature, bundle_sha256, verified_at, active, kind, base_version
+                 ) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 0, ?10, ?11)",
                 &[
                     SqlValue::Text(&manifest.snapshot_id),
                     SqlValue::Text(&manifest.key_id),
@@ -963,23 +989,75 @@ impl Database {
                     SqlValue::Text(&snapshot.signature),
                     SqlValue::Text(&snapshot.bundle_sha256),
                     SqlValue::Text(&now),
+                    SqlValue::Text(manifest.kind.as_str()),
+                    match manifest.base_version {
+                        Some(version) => SqlValue::Integer(version),
+                        None => SqlValue::Null,
+                    },
                 ],
             )?;
 
-            for record in &snapshot.records {
-                let data_json =
-                    serde_json::to_string(&record.data).expect("snapshot data serializes");
+            if manifest.kind == SnapshotKind::Delta {
+                let Some(active_snapshot_id) = active_snapshot_id.as_deref() else {
+                    return Err(StoreError::Sqlite {
+                        code: 1,
+                        message: "delta snapshot has no active base".to_owned(),
+                    });
+                };
                 tx.execute(
-                    "INSERT INTO snapshot_records(snapshot_id, record_id, type, key, data_json)
-                     VALUES(?1, ?2, ?3, ?4, ?5)",
+                    "INSERT INTO snapshot_records(snapshot_id, record_id, type, key, data_json) \
+                     SELECT ?1, record_id, type, key, data_json FROM snapshot_records \
+                     WHERE snapshot_id = ?2",
                     &[
                         SqlValue::Text(&manifest.snapshot_id),
-                        SqlValue::Text(&record.record_id),
-                        SqlValue::Text(&record.record_type),
-                        SqlValue::Text(&record.key),
-                        SqlValue::Text(&data_json),
+                        SqlValue::Text(active_snapshot_id),
                     ],
                 )?;
+            }
+
+            for record in &snapshot.records {
+                if manifest.kind == SnapshotKind::Delta
+                    && record.operation == SnapshotOperation::Delete
+                {
+                    tx.execute(
+                        "DELETE FROM snapshot_records WHERE snapshot_id = ?1 AND record_id = ?2",
+                        &[
+                            SqlValue::Text(&manifest.snapshot_id),
+                            SqlValue::Text(&record.record_id),
+                        ],
+                    )?;
+                    continue;
+                }
+
+                let data_json =
+                    serde_json::to_string(&record.data).expect("snapshot data serializes");
+                if manifest.kind == SnapshotKind::Delta {
+                    tx.execute(
+                        "INSERT INTO snapshot_records(snapshot_id, record_id, type, key, data_json) \
+                         VALUES(?1, ?2, ?3, ?4, ?5) \
+                         ON CONFLICT(snapshot_id, record_id) DO UPDATE SET \
+                             type = excluded.type, key = excluded.key, data_json = excluded.data_json",
+                        &[
+                            SqlValue::Text(&manifest.snapshot_id),
+                            SqlValue::Text(&record.record_id),
+                            SqlValue::Text(&record.record_type),
+                            SqlValue::Text(&record.key),
+                            SqlValue::Text(&data_json),
+                        ],
+                    )?;
+                } else {
+                    tx.execute(
+                        "INSERT INTO snapshot_records(snapshot_id, record_id, type, key, data_json) \
+                         VALUES(?1, ?2, ?3, ?4, ?5)",
+                        &[
+                            SqlValue::Text(&manifest.snapshot_id),
+                            SqlValue::Text(&record.record_id),
+                            SqlValue::Text(&record.record_type),
+                            SqlValue::Text(&record.key),
+                            SqlValue::Text(&data_json),
+                        ],
+                    )?;
+                }
             }
 
             tx.execute(
@@ -1022,22 +1100,31 @@ impl Database {
     /// Active snapshot metadata for status commands.
     pub fn active_snapshot(&self) -> Result<Option<SnapshotStatus>, DbError> {
         let rows = self.store.query_rows(
-            "SELECT snapshot_id, key_id, version, issued_at, expires_at, record_count, \
-                    bundle_sha256 FROM snapshot_manifests WHERE active = 1 LIMIT 1",
+            "SELECT m.snapshot_id, m.key_id, m.version, m.issued_at, m.expires_at, \
+                    m.bundle_sha256, m.kind, m.base_version, \
+                    (SELECT count(*) FROM snapshot_records r WHERE r.snapshot_id = m.snapshot_id) \
+             FROM snapshot_manifests m WHERE m.active = 1 LIMIT 1",
             &[],
         )?;
         let Some(row) = rows.first() else {
             return Ok(None);
         };
+        let kind = row
+            .get(6)
+            .and_then(Cell::as_str)
+            .and_then(SnapshotKind::parse)
+            .unwrap_or(SnapshotKind::Full);
         Ok(Some(SnapshotStatus {
             snapshot_id: text_at(row, 0)?,
             key_id: text_at(row, 1)?,
             version: row.get(2).and_then(Cell::as_i64).unwrap_or(0),
             issued_at: text_at(row, 3)?,
             expires_at: text_at(row, 4)?,
-            record_count: row.get(5).and_then(Cell::as_i64).unwrap_or(0),
-            bundle_sha256: text_at(row, 6)?,
+            record_count: row.get(8).and_then(Cell::as_i64).unwrap_or(0),
+            bundle_sha256: text_at(row, 5)?,
             rules_status: self.rules_status()?,
+            kind,
+            base_version: row.get(7).and_then(Cell::as_i64),
         }))
     }
 
@@ -1059,6 +1146,7 @@ impl Database {
                 record_type: text_at(&row, 1)?,
                 key: text_at(&row, 2)?,
                 data: serde_json::from_str(&data_json)?,
+                operation: SnapshotOperation::Upsert,
             });
         }
         Ok(Some(ActiveSnapshot {
@@ -1621,6 +1709,7 @@ mod tests {
             record_type: "rule".to_owned(),
             key: "BB-042".to_owned(),
             data: json!({"severity": "high"}),
+            operation: crate::snapshot::SnapshotOperation::Upsert,
         }];
         let bundle = sign_bundle(&pair, "curator-test", 1, records, None, None).unwrap();
         let verified = verify_bundle(&bundle, &registry, &crate::time::now_rfc3339()).unwrap();
@@ -1672,6 +1761,100 @@ mod tests {
 
         let again = verify_bundle(&bundle, &registry, &crate::time::now_rfc3339()).unwrap();
         assert!(db.apply_snapshot(&again).is_err());
+    }
+
+    #[test]
+    fn applies_a_delta_and_rejects_a_wrong_base() {
+        use crate::snapshot::{
+            KeyRegistry, RegistryKey, SnapshotKind, SnapshotOperation, SnapshotRecord,
+            generate_keypair, load_keypair, sign_bundle, sign_bundle_with_options, verify_bundle,
+        };
+
+        let db = temp_database();
+        let (pkcs8, public) = generate_keypair().unwrap();
+        let pair = load_keypair(pkcs8.as_slice()).unwrap();
+        let registry = KeyRegistry {
+            keys: vec![RegistryKey {
+                key_id: "curator-test".to_owned(),
+                public_key: public,
+                revoked: false,
+            }],
+        };
+        let full = sign_bundle(
+            &pair,
+            "curator-test",
+            1,
+            vec![SnapshotRecord {
+                record_id: "rule-1".to_owned(),
+                record_type: "rule".to_owned(),
+                key: "BB-042".to_owned(),
+                data: json!({"severity": "high"}),
+                operation: SnapshotOperation::Upsert,
+            }],
+            None,
+            None,
+        )
+        .unwrap();
+        let verified = verify_bundle(&full, &registry, &crate::time::now_rfc3339()).unwrap();
+        db.apply_snapshot(&verified).unwrap();
+
+        let delta = sign_bundle_with_options(
+            &pair,
+            "curator-test",
+            2,
+            SnapshotKind::Delta,
+            Some(1),
+            vec![
+                SnapshotRecord {
+                    record_id: "rule-2".to_owned(),
+                    record_type: "rule".to_owned(),
+                    key: "BB-007".to_owned(),
+                    data: json!({"severity": "medium"}),
+                    operation: SnapshotOperation::Upsert,
+                },
+                SnapshotRecord {
+                    record_id: "rule-1".to_owned(),
+                    record_type: "rule".to_owned(),
+                    key: "BB-042".to_owned(),
+                    data: json!({}),
+                    operation: SnapshotOperation::Delete,
+                },
+            ],
+            None,
+            None,
+        )
+        .unwrap();
+        let verified = verify_bundle(&delta, &registry, &crate::time::now_rfc3339()).unwrap();
+        db.apply_snapshot(&verified).unwrap();
+
+        let status = db.active_snapshot().unwrap().unwrap();
+        assert_eq!(status.version, 2);
+        assert_eq!(status.kind, SnapshotKind::Delta);
+        assert_eq!(status.base_version, Some(1));
+        assert_eq!(status.record_count, 1);
+        let active = db.active_snapshot_bundle().unwrap().unwrap();
+        assert_eq!(active.records.len(), 1);
+        assert_eq!(active.records[0].record_id, "rule-2");
+
+        let wrong_base = sign_bundle_with_options(
+            &pair,
+            "curator-test",
+            3,
+            SnapshotKind::Delta,
+            Some(1),
+            vec![SnapshotRecord {
+                record_id: "rule-3".to_owned(),
+                record_type: "rule".to_owned(),
+                key: "BB-099".to_owned(),
+                data: json!({}),
+                operation: SnapshotOperation::Upsert,
+            }],
+            None,
+            None,
+        )
+        .unwrap();
+        let verified = verify_bundle(&wrong_base, &registry, &crate::time::now_rfc3339()).unwrap();
+        assert!(db.apply_snapshot(&verified).is_err());
     }
 
     #[test]

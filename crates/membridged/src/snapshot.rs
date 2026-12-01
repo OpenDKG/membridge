@@ -65,6 +65,52 @@ pub enum SnapshotError {
 
     #[error("snapshot version {found} is not newer than active version {active}")]
     Rollback { found: i64, active: i64 },
+
+    #[error("delta base version {expected} does not match active version {actual}")]
+    DeltaBase { expected: i64, actual: i64 },
+}
+
+/// How a bundle relates to the active snapshot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum SnapshotKind {
+    #[default]
+    Full,
+    Delta,
+}
+
+impl SnapshotKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Full => "full",
+            Self::Delta => "delta",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "full" => Some(Self::Full),
+            "delta" => Some(Self::Delta),
+            _ => None,
+        }
+    }
+}
+
+fn is_full(kind: &SnapshotKind) -> bool {
+    *kind == SnapshotKind::Full
+}
+
+/// Per-record delta operation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum SnapshotOperation {
+    #[default]
+    Upsert,
+    Delete,
+}
+
+fn is_upsert(operation: &SnapshotOperation) -> bool {
+    *operation == SnapshotOperation::Upsert
 }
 
 /// Manifest covered by the signature.
@@ -78,9 +124,13 @@ pub struct SnapshotManifest {
     pub issued_at: String,
     pub expires_at: String,
     pub record_count: usize,
+    #[serde(default, skip_serializing_if = "is_full")]
+    pub kind: SnapshotKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_version: Option<i64>,
 }
 
-/// One read-only baseline record.
+/// One read-only baseline or delta record.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct SnapshotRecord {
@@ -89,6 +139,8 @@ pub struct SnapshotRecord {
     pub record_type: String,
     pub key: String,
     pub data: Value,
+    #[serde(default, skip_serializing_if = "is_upsert")]
+    pub operation: SnapshotOperation,
 }
 
 /// Signed bundle envelope.
@@ -166,11 +218,35 @@ pub fn load_keypair(pkcs8: &[u8]) -> Result<Ed25519KeyPair, SnapshotError> {
     Ed25519KeyPair::from_pkcs8(pkcs8).map_err(|_| SnapshotError::Crypto)
 }
 
-/// Sign and compress a snapshot bundle.
+/// Sign and compress a full snapshot bundle.
 pub fn sign_bundle(
     key_pair: &Ed25519KeyPair,
     key_id: &str,
     version: i64,
+    records: Vec<SnapshotRecord>,
+    issued_at: Option<String>,
+    expires_at: Option<String>,
+) -> Result<Vec<u8>, SnapshotError> {
+    sign_bundle_with_options(
+        key_pair,
+        key_id,
+        version,
+        SnapshotKind::Full,
+        None,
+        records,
+        issued_at,
+        expires_at,
+    )
+}
+
+/// Sign and compress a full or delta bundle.
+#[allow(clippy::too_many_arguments)]
+pub fn sign_bundle_with_options(
+    key_pair: &Ed25519KeyPair,
+    key_id: &str,
+    version: i64,
+    kind: SnapshotKind,
+    base_version: Option<i64>,
     records: Vec<SnapshotRecord>,
     issued_at: Option<String>,
     expires_at: Option<String>,
@@ -181,7 +257,35 @@ pub fn sign_bundle(
     if version <= 0 {
         return Err(SnapshotError::Invalid("version must be positive"));
     }
+    match kind {
+        SnapshotKind::Full if base_version.is_some() => {
+            return Err(SnapshotError::Invalid(
+                "baseVersion is only valid for a delta bundle",
+            ));
+        }
+        SnapshotKind::Delta => match base_version {
+            Some(base) if base > 0 && version > base => {}
+            Some(_) => {
+                return Err(SnapshotError::Invalid(
+                    "delta version must be greater than baseVersion",
+                ));
+            }
+            None => {
+                return Err(SnapshotError::Invalid("delta bundles require baseVersion"));
+            }
+        },
+        SnapshotKind::Full => {}
+    }
     validate_records(&records)?;
+    if kind == SnapshotKind::Full
+        && records
+            .iter()
+            .any(|record| record.operation == SnapshotOperation::Delete)
+    {
+        return Err(SnapshotError::Invalid(
+            "full bundles cannot contain delete operations",
+        ));
+    }
 
     let issued_at = issued_at.unwrap_or_else(time::now_rfc3339);
     let expires_at = expires_at.unwrap_or_else(|| time::rfc3339_after_secs(DEFAULT_LIFETIME_SECS));
@@ -199,6 +303,8 @@ pub fn sign_bundle(
         issued_at,
         expires_at,
         record_count: records.len(),
+        kind,
+        base_version,
     };
     let canonical = canonical_payload(&manifest, &records)?;
     let signature = key_pair.sign(&canonical);
@@ -254,7 +360,38 @@ pub fn verify_bundle(
             "record count does not match manifest",
         ));
     }
+    match bundle.manifest.kind {
+        SnapshotKind::Full if bundle.manifest.base_version.is_some() => {
+            return Err(SnapshotError::Invalid(
+                "full bundles must not set baseVersion",
+            ));
+        }
+        SnapshotKind::Delta => match bundle.manifest.base_version {
+            Some(base) if base > 0 && bundle.manifest.version > base => {}
+            Some(_) => {
+                return Err(SnapshotError::Invalid(
+                    "delta version must be greater than baseVersion",
+                ));
+            }
+            None => {
+                return Err(SnapshotError::Invalid(
+                    "delta bundle is missing baseVersion",
+                ));
+            }
+        },
+        SnapshotKind::Full => {}
+    }
     validate_records(&bundle.records)?;
+    if bundle.manifest.kind == SnapshotKind::Full
+        && bundle
+            .records
+            .iter()
+            .any(|record| record.operation == SnapshotOperation::Delete)
+    {
+        return Err(SnapshotError::Invalid(
+            "full bundles cannot contain delete operations",
+        ));
+    }
     validate_timestamp(&bundle.manifest.issued_at)?;
     validate_timestamp(&bundle.manifest.expires_at)?;
     if bundle.manifest.expires_at <= bundle.manifest.issued_at {
@@ -354,8 +491,8 @@ mod tests {
     use serde_json::json;
 
     use super::{
-        KeyRegistry, RegistryKey, SnapshotError, SnapshotRecord, generate_keypair, load_keypair,
-        sign_bundle, verify_bundle,
+        KeyRegistry, RegistryKey, SnapshotError, SnapshotKind, SnapshotRecord, generate_keypair,
+        load_keypair, sign_bundle, sign_bundle_with_options, verify_bundle,
     };
     use crate::time;
 
@@ -378,6 +515,7 @@ mod tests {
             record_type: "rule".to_owned(),
             key: "BB-042".to_owned(),
             data: json!({"severity": "high"}),
+            operation: super::SnapshotOperation::Upsert,
         }]
     }
 
@@ -426,6 +564,65 @@ mod tests {
     }
 
     #[test]
+    fn validates_delta_base_and_version() {
+        let (pair, key_id, registry) = key_setup();
+        assert!(matches!(
+            sign_bundle_with_options(
+                &pair,
+                &key_id,
+                2,
+                SnapshotKind::Delta,
+                None,
+                records(),
+                None,
+                None
+            ),
+            Err(SnapshotError::Invalid(_))
+        ));
+        assert!(matches!(
+            sign_bundle_with_options(
+                &pair,
+                &key_id,
+                1,
+                SnapshotKind::Delta,
+                Some(1),
+                records(),
+                None,
+                None
+            ),
+            Err(SnapshotError::Invalid(_))
+        ));
+        assert!(matches!(
+            sign_bundle_with_options(
+                &pair,
+                &key_id,
+                2,
+                SnapshotKind::Full,
+                Some(1),
+                records(),
+                None,
+                None
+            ),
+            Err(SnapshotError::Invalid(_))
+        ));
+
+        let bundle = sign_bundle_with_options(
+            &pair,
+            &key_id,
+            2,
+            SnapshotKind::Delta,
+            Some(1),
+            records(),
+            None,
+            None,
+        )
+        .unwrap();
+        let verified = verify_bundle(&bundle, &registry, &time::now_rfc3339()).unwrap();
+        assert_eq!(verified.manifest.kind, SnapshotKind::Delta);
+        assert_eq!(verified.manifest.base_version, Some(1));
+    }
+
+    #[test]
     fn rejects_expired_and_future_manifests() {
         let (pair, key_id, registry) = key_setup();
         let expired = sign_bundle(
@@ -467,6 +664,7 @@ mod tests {
                 record_type: "rule".to_owned(),
                 key: format!("rule-{index}"),
                 data: json!({"payload": "x".repeat(2_000)}),
+                operation: super::SnapshotOperation::Upsert,
             });
         }
         assert!(matches!(
