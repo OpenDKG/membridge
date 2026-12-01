@@ -74,6 +74,9 @@ struct V10MerkleArgs {
     /// JSON array of quads or `{ "quads": [...] }`.
     #[arg(long)]
     quads: PathBuf,
+    /// Optional comma-separated 32-byte private sub-roots.
+    #[arg(long)]
+    private_roots: Option<String>,
     /// Optional expected 0x root; exit non-zero on mismatch.
     #[arg(long)]
     expect: Option<String>,
@@ -380,9 +383,25 @@ fn v10_merkle(args: &V10MerkleArgs) -> Result<()> {
     };
     let quads: Vec<v10_merkle::Quad> =
         serde_json::from_value(quads_value).context("invalid quads")?;
-    let commitment = v10_merkle::commit(&quads)?;
+    let mut private_roots = Vec::new();
+    if let Some(raw) = &args.private_roots {
+        for part in raw.split(',').filter(|part| !part.trim().is_empty()) {
+            let bytes = hex::decode(part.trim().trim_start_matches("0x"))
+                .context("private root is not hex")?;
+            if bytes.len() != 32 {
+                bail!("private roots must be 32 bytes");
+            }
+            private_roots.push(bytes.try_into().expect("checked 32 bytes"));
+        }
+    }
+    let commitment = if private_roots.is_empty() {
+        v10_merkle::commit(&quads)?
+    } else {
+        v10_merkle::commit_with_private(&quads, &private_roots)?
+    };
     println!("merkleRoot: {}", commitment.root);
     println!("leafCount: {}", commitment.leaf_count);
+    println!("privateDataHash: {}", commitment.private_data_hash);
     if let Some(expected) = &args.expect
         && !commitment.root.eq_ignore_ascii_case(expected.trim())
     {

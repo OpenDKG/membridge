@@ -29,17 +29,44 @@ pub struct Quad {
 pub struct MerkleCommitment {
     pub root: String,
     pub leaf_count: usize,
+    pub private_data_hash: String,
 }
 
 /// Compute the structured V10 public commitment for canonical quads.
 pub fn commit(quads: &[Quad]) -> Result<MerkleCommitment, MerkleError> {
+    commit_with_private(quads, &[])
+}
+
+/// Compute the structured commitment with optional private sub-roots.
+pub fn commit_with_private(
+    quads: &[Quad],
+    private_roots: &[[u8; 32]],
+) -> Result<MerkleCommitment, MerkleError> {
     if quads.is_empty() {
         return Err(MerkleError::Empty);
     }
-    let mut leaves: Vec<[u8; 32]> = quads.iter().map(leaf).collect();
+    let public_leaves: Vec<[u8; 32]> = quads.iter().map(leaf).collect();
+    let (public_root, leaf_count) = tree_root(public_leaves);
+    let private_data_hash = if private_roots.is_empty() {
+        keccak(b"DKG_NO_PRIVATE_DATA_V10")
+    } else {
+        tree_root(private_roots.to_vec()).0
+    };
+    let root = hash_pair(&public_root, &private_data_hash);
+    Ok(MerkleCommitment {
+        root: format!("0x{}", hex::encode(root)),
+        leaf_count,
+        private_data_hash: format!("0x{}", hex::encode(private_data_hash)),
+    })
+}
+
+fn tree_root(mut leaves: Vec<[u8; 32]>) -> ([u8; 32], usize) {
     leaves.sort();
     leaves.dedup();
     let leaf_count = leaves.len();
+    if leaf_count == 0 {
+        return ([0_u8; 32], 0);
+    }
     while leaves.len() > 1 {
         if leaves.len() % 2 == 1 {
             let last = *leaves.last().expect("non-empty layer");
@@ -52,14 +79,7 @@ pub fn commit(quads: &[Quad]) -> Result<MerkleCommitment, MerkleError> {
         }
         leaves = next;
     }
-
-    let public_root = leaves[0];
-    let private = keccak(b"DKG_NO_PRIVATE_DATA_V10");
-    let root = hash_pair(&public_root, &private);
-    Ok(MerkleCommitment {
-        root: format!("0x{}", hex::encode(root)),
-        leaf_count,
-    })
+    (leaves[0], leaf_count)
 }
 
 fn leaf(quad: &Quad) -> [u8; 32] {
@@ -137,6 +157,31 @@ mod tests {
             "0x6f54ce3ec03bf43a0813c690e093ed06215b94d61888590480b7b40acc44572b"
         );
         assert_eq!(commitment.leaf_count, 1);
+    }
+
+    #[test]
+    fn matches_v10_private_root_vectors() {
+        let one = [0x11_u8; 32];
+        let commitment = super::commit_with_private(&quads()[..1], &[one]).unwrap();
+        assert_eq!(
+            commitment.private_data_hash,
+            "0x1111111111111111111111111111111111111111111111111111111111111111"
+        );
+        assert_eq!(
+            commitment.root,
+            "0xe5a62e75c04b4c773b075df9063480c918db6221079b9c8e87361e382a13a19f"
+        );
+
+        let two = [0x22_u8; 32];
+        let commitment = super::commit_with_private(&quads()[..1], &[one, two]).unwrap();
+        assert_eq!(
+            commitment.private_data_hash,
+            "0x3e92e0db88d6afea9edc4eedf62fffa4d92bcdfc310dccbe943747fe8302e871"
+        );
+        assert_eq!(
+            commitment.root,
+            "0x7c03e62ea096730b60a0f971d9d7da6b9c521bc98899698893b4c7a657f397db"
+        );
     }
 
     #[test]
