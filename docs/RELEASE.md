@@ -35,6 +35,10 @@ powershell -ExecutionPolicy Bypass -File scripts/package.ps1 -Version 0.1.0-demo
 powershell -ExecutionPolicy Bypass -File scripts/msi.ps1 -Version 0.1.0-demo
 ```
 
+The demo MSI uses numeric `ProductVersion` 0.1.0. A later release with the same
+numeric version will not replace it, so the first production MSI should use a
+higher numeric version such as 0.1.1, or the demo should be uninstalled first.
+
 The manifest is **unsigned by default**. To sign it with an offline Ed25519
 release key:
 

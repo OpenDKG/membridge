@@ -72,6 +72,7 @@ snapshots and Linux passphrase fallback v1.1 slices are implemented.
 - [Phase 1 report](docs/PHASE_1_REPORT.md)
 - [Phase 2 report](docs/PHASE_2_REPORT.md)
 - [Windows release and packaging](docs/RELEASE.md)
+- [Install the Windows demo](docs/INSTALL.md)
 - [Changelog](CHANGELOG.md)
 - [Code signing policy](docs/CODE_SIGNING.md)
 - [Verifying a release](docs/VERIFYING_RELEASES.md)
@@ -174,8 +175,9 @@ powershell -ExecutionPolicy Bypass -File scripts/verify.ps1
 The first published builds are `0.1.0-demo` pre-releases. They are unsigned and
 intended for evaluation; Windows may show "Unknown publisher". Verify the hashes
 and provenance before running them, as described in
-[docs/VERIFYING_RELEASES.md](docs/VERIFYING_RELEASES.md). Production signing is
-pending the SignPath Foundation application.
+[docs/VERIFYING_RELEASES.md](docs/VERIFYING_RELEASES.md). Installation steps are
+in [docs/INSTALL.md](docs/INSTALL.md). Production signing is pending the
+SignPath Foundation application.
 
 ## Code signing policy
 
