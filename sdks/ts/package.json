@@ -1,6 +1,6 @@
 {
   "name": "membridge-client",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "Thin HTTP-only TypeScript client for the membridge five-call memory contract",
   "type": "module",

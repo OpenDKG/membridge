@@ -72,6 +72,7 @@ snapshots and Linux passphrase fallback v1.1 slices are implemented.
 - [Phase 1 report](docs/PHASE_1_REPORT.md)
 - [Phase 2 report](docs/PHASE_2_REPORT.md)
 - [Windows release and packaging](docs/RELEASE.md)
+- [Changelog](CHANGELOG.md)
 - [Code signing policy](docs/CODE_SIGNING.md)
 - [Verifying a release](docs/VERIFYING_RELEASES.md)
 - [Axiom integration handoff](docs/AXIOM_INTEGRATION.md)
