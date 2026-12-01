@@ -69,6 +69,47 @@ pub fn commit_with_private(
     })
 }
 
+/// Compute the structured commitment from public and private quads.
+///
+/// Public blank nodes are canonicalized first; private-only blank nodes are
+/// canonicalized after shared nodes are grounded to the public skolem IRIs.
+pub fn commit_with_private_quads(
+    public_quads: &[Quad],
+    private_quads: &[Quad],
+) -> Result<MerkleCommitment, MerkleError> {
+    if public_quads.is_empty() {
+        return Err(MerkleError::Empty);
+    }
+    let public_map = canonical_blank_map(public_quads)?
+        .into_iter()
+        .map(|(label, canonical)| (label, format!("urn:dkg:ka-skolem:{canonical}")))
+        .collect::<HashMap<_, _>>();
+    let public = apply_map(public_quads, &public_map);
+
+    let mut private_map = public_map.clone();
+    let grounded = apply_map(private_quads, &public_map);
+    let private_only = canonical_blank_map(&grounded)?
+        .into_iter()
+        .map(|(label, canonical)| (label, format!("urn:dkg:ka-skolem:private:{canonical}")))
+        .collect::<HashMap<_, _>>();
+    private_map.extend(private_only);
+    let private = apply_map(private_quads, &private_map);
+
+    let public_leaves: Vec<[u8; 32]> = public.iter().map(leaf).collect();
+    let (public_root, leaf_count) = tree_root(public_leaves);
+    let private_data_hash = if private.is_empty() {
+        keccak(b"DKG_NO_PRIVATE_DATA_V10")
+    } else {
+        tree_root(private.iter().map(leaf).collect()).0
+    };
+    let root = hash_pair(&public_root, &private_data_hash);
+    Ok(MerkleCommitment {
+        root: format!("0x{}", hex::encode(root)),
+        leaf_count,
+        private_data_hash: format!("0x{}", hex::encode(private_data_hash)),
+    })
+}
+
 fn tree_root(mut leaves: Vec<[u8; 32]>) -> ([u8; 32], usize) {
     leaves.sort();
     leaves.dedup();
@@ -92,13 +133,21 @@ fn tree_root(mut leaves: Vec<[u8; 32]>) -> ([u8; 32], usize) {
 }
 
 fn canonicalize_blank_nodes(quads: &[Quad]) -> Result<Vec<Quad>, MerkleError> {
+    let mapping = canonical_blank_map(quads)?
+        .into_iter()
+        .map(|(label, canonical)| (label, format!("urn:dkg:ka-skolem:{canonical}")))
+        .collect::<HashMap<_, _>>();
+    Ok(apply_map(quads, &mapping))
+}
+
+fn canonical_blank_map(quads: &[Quad]) -> Result<HashMap<String, String>, MerkleError> {
     let has_blank = quads.iter().any(|quad| {
         quad.subject.starts_with("_:")
             || quad.object.starts_with("_:")
             || quad.predicate.starts_with("_:")
     });
     if !has_blank {
-        return Ok(quads.to_vec());
+        return Ok(HashMap::new());
     }
 
     let nquads = quads
@@ -120,28 +169,33 @@ fn canonicalize_blank_nodes(quads: &[Quad]) -> Result<Vec<Quad>, MerkleError> {
     );
     let mapping: HashMap<String, String> =
         rdf_canon::issue(&dataset).map_err(|error| MerkleError::Rdf(error.to_string()))?;
+    Ok(mapping
+        .into_iter()
+        .map(|(label, canonical)| {
+            (
+                label.trim_start_matches("_:").to_owned(),
+                canonical.trim_start_matches("_:").to_owned(),
+            )
+        })
+        .collect())
+}
 
-    let replace = |term: &str| -> Result<String, MerkleError> {
+fn apply_map(quads: &[Quad], mapping: &HashMap<String, String>) -> Vec<Quad> {
+    let replace = |term: &str| -> String {
         if !term.starts_with("_:") {
-            return Ok(term.to_owned());
+            return term.to_owned();
         }
-        let label = &term[2..];
-        let canonical = mapping
-            .get(label)
-            .or_else(|| mapping.get(term))
-            .ok_or_else(|| MerkleError::Rdf(format!("no canonical id for {term}")))?;
-        let canonical = canonical.trim_start_matches("_:");
-        Ok(format!("urn:dkg:ka-skolem:{canonical}"))
+        mapping
+            .get(&term[2..])
+            .cloned()
+            .unwrap_or_else(|| term.to_owned())
     };
-
     quads
         .iter()
-        .map(|quad| {
-            Ok(Quad {
-                subject: replace(&quad.subject)?,
-                predicate: replace(&quad.predicate)?,
-                object: replace(&quad.object)?,
-            })
+        .map(|quad| Quad {
+            subject: replace(&quad.subject),
+            predicate: replace(&quad.predicate),
+            object: replace(&quad.object),
         })
         .collect()
 }
@@ -248,6 +302,29 @@ mod tests {
             "0x262fc87daa06de81b28f49940e67d1f9b901e35abff8b0c5e55bb0a35d53c823"
         );
         assert_eq!(commitment.leaf_count, 3);
+    }
+
+    #[test]
+    fn commits_private_quads_with_the_structured_root() {
+        let public = vec![Quad {
+            subject: "urn:membridge:test".to_owned(),
+            predicate: "https://schema.org/name".to_owned(),
+            object: "\"public\"".to_owned(),
+        }];
+        let private = vec![Quad {
+            subject: "urn:membridge:test".to_owned(),
+            predicate: "https://schema.org/secret".to_owned(),
+            object: "\"private\"".to_owned(),
+        }];
+        let commitment = super::commit_with_private_quads(&public, &private).unwrap();
+        assert_eq!(
+            commitment.private_data_hash,
+            "0x66e6021a6cee8b6447a7564988b4e1fcdea8a12312e721e9d94fbb738b08238e"
+        );
+        assert_eq!(
+            commitment.root,
+            "0x95f3e09f123c522dafdae87af66f8bc1be63649fd4917d3aa2e52e9578ef7ecd"
+        );
     }
 
     #[test]

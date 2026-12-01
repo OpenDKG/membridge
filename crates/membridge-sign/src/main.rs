@@ -77,6 +77,9 @@ struct V10MerkleArgs {
     /// Optional comma-separated 32-byte private sub-roots.
     #[arg(long)]
     private_roots: Option<String>,
+    /// Optional private quads JSON (array or `{ "quads": [...] }`).
+    #[arg(long)]
+    private_quads: Option<PathBuf>,
     /// Optional expected 0x root; exit non-zero on mismatch.
     #[arg(long)]
     expect: Option<String>,
@@ -370,19 +373,11 @@ pub fn reserved_ka_id_hex(author_address: &str, number: u128) -> Result<String> 
 }
 
 fn v10_merkle(args: &V10MerkleArgs) -> Result<()> {
-    let value: Value = serde_json::from_slice(
-        &fs::read(&args.quads).with_context(|| format!("read {}", args.quads.display()))?,
-    )
-    .context("parse quads JSON")?;
-    let quads_value = match value {
-        Value::Array(quads) => Value::Array(quads),
-        Value::Object(mut object) => object
-            .remove("quads")
-            .context("quads object must contain a quads array")?,
-        _ => bail!("quads must be a JSON array or an object with a quads array"),
-    };
-    let quads: Vec<v10_merkle::Quad> =
-        serde_json::from_value(quads_value).context("invalid quads")?;
+    if args.private_roots.is_some() && args.private_quads.is_some() {
+        bail!("use either --private-roots or --private-quads, not both");
+    }
+    let quads = read_quads(&args.quads)?;
+    let private_quads = args.private_quads.as_deref().map(read_quads).transpose()?;
     let mut private_roots = Vec::new();
     if let Some(raw) = &args.private_roots {
         for part in raw.split(',').filter(|part| !part.trim().is_empty()) {
@@ -394,7 +389,9 @@ fn v10_merkle(args: &V10MerkleArgs) -> Result<()> {
             private_roots.push(bytes.try_into().expect("checked 32 bytes"));
         }
     }
-    let commitment = if private_roots.is_empty() {
+    let commitment = if let Some(private_quads) = &private_quads {
+        v10_merkle::commit_with_private_quads(&quads, private_quads)?
+    } else if private_roots.is_empty() {
         v10_merkle::commit(&quads)?
     } else {
         v10_merkle::commit_with_private(&quads, &private_roots)?
@@ -411,6 +408,21 @@ fn v10_merkle(args: &V10MerkleArgs) -> Result<()> {
         );
     }
     Ok(())
+}
+
+fn read_quads(path: &Path) -> Result<Vec<v10_merkle::Quad>> {
+    let value: Value = serde_json::from_slice(
+        &fs::read(path).with_context(|| format!("read {}", path.display()))?,
+    )
+    .context("parse quads JSON")?;
+    let quads_value = match value {
+        Value::Array(quads) => Value::Array(quads),
+        Value::Object(mut object) => object
+            .remove("quads")
+            .context("quads object must contain a quads array")?,
+        _ => bail!("quads must be a JSON array or an object with a quads array"),
+    };
+    serde_json::from_value(quads_value).context("invalid quads")
 }
 
 fn eip712_digest(args: &Eip712DigestArgs) -> Result<()> {
