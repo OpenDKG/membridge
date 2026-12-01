@@ -208,6 +208,9 @@ pub fn sign_bundle(
         signature: hex::encode(signature.as_ref()),
     };
     let json = serde_json::to_vec(&bundle)?;
+    if json.len() > MAX_DECOMPRESSED_BYTES {
+        return Err(SnapshotError::TooLarge);
+    }
     let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
     encoder.write_all(&json)?;
     let compressed = encoder.finish()?;
@@ -466,9 +469,14 @@ mod tests {
                 data: json!({"payload": "x".repeat(2_000)}),
             });
         }
-        let bytes = sign_bundle(&pair, &key_id, 1, many, None, None).unwrap();
         assert!(matches!(
-            verify_bundle(&bytes, &registry, &time::now_rfc3339()),
+            sign_bundle(&pair, &key_id, 1, many, None, None),
+            Err(SnapshotError::TooLarge)
+        ));
+
+        let oversized = gzip(&vec![0_u8; super::MAX_DECOMPRESSED_BYTES + 1]);
+        assert!(matches!(
+            verify_bundle(&oversized, &registry, &time::now_rfc3339()),
             Err(SnapshotError::TooLarge)
         ));
     }
