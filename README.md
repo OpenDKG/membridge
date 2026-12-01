@@ -156,7 +156,9 @@ powershell -ExecutionPolicy Bypass -File scripts/package.ps1 -Version 0.1.0
 ```
 
 The package includes `SHA256SUMS.txt` and `update-manifest.json`; pass
-`-ManifestKey` to sign the manifest. See [docs/RELEASE.md](docs/RELEASE.md).
+`-ManifestKey` to sign the manifest. An optional per-machine MSI can be built
+from the staged folder with `scripts/msi.ps1` and the WiX Toolset v3. See
+[docs/RELEASE.md](docs/RELEASE.md).
 
 Full local verification, including the Gate 0.2 spike:
 

@@ -21,6 +21,7 @@ verified, so both Phase 0 gates are green.
 - Windows packaging: `scripts/package.ps1`, `scripts/install.ps1` and
   `.github/workflows/release.yml` produce a zip, SHA256SUMS, an optionally
   Ed25519-signed update manifest and optional Authenticode signing.
+  `scripts/msi.ps1` builds a per-machine MSI from the staged folder with WiX 3.
 - Python SDK v1.1 slice landed under `sdks/py` with dependency-free HTTP calls
   and integration tests.
 - Signed delta snapshots landed: signed `kind: delta` + `baseVersion`, atomic
@@ -102,8 +103,9 @@ Landed in Phase 1 so far:
 
 Next priority order:
 
-1. **Release-operator certificate** — provide the OV/EV Authenticode PFX secret
-   and optionally an MSI; the signing/packaging code is already in place.
+1. **Release-operator certificate** — provide the OV/EV Authenticode PFX secret;
+   the signing/packaging code and the optional MSI builder (`scripts/msi.ps1`)
+   are already in place.
 2. **Remaining v1.1 deferrals** — live private-quad publish evidence.
 
 Acceptance for the local-first slice:

@@ -55,6 +55,37 @@ powershell -ExecutionPolicy Bypass -File scripts/package.ps1 `
 `package.ps1` locates `signtool.exe` from PATH or the Windows SDK x64 tools and
 signs every shipped executable **before** hashes and the zip are generated.
 
+## MSI (optional)
+
+`scripts/msi.ps1` builds a per-machine MSI from the staged package folder. It
+requires the WiX Toolset v3.14 binaries (`heat.exe`, `candle.exe`, `light.exe`)
+on PATH, or `-WixBin` pointing at the extracted `wix314-binaries` folder:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/package.ps1 -Version 0.1.0
+powershell -ExecutionPolicy Bypass -File scripts/msi.ps1 -Version 0.1.0
+```
+
+The MSI installs to `Program Files\membridge` and contains the same files as the
+zip. It does not register a service or create shortcuts; start `membridged.exe`
+the same way as the zip install. Build the zip first so the MSI picks up the
+staged files, and pass the same `-AuthenticodePfx` to both scripts to ship
+signed executables inside a signed MSI:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/msi.ps1 `
+  -Version 0.1.0 `
+  -AuthenticodePfx D:\offline\publisher.pfx `
+  -AuthenticodePassword '<password>' `
+  -TimestampUrl http://timestamp.digicert.com
+```
+
+By default the script verifies the result with an administrative install
+(`msiexec /a`) and compares the extracted binary hashes with the staged files.
+`-SkipVerify` skips that check. A numeric `x.y.z` product version is required;
+pre-release suffixes are kept in the file name but dropped from the MSI
+`ProductVersion`.
+
 ## Update manifest
 
 ```json

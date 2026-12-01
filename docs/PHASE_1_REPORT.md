@@ -157,7 +157,8 @@ Setup and tool schemas: [MCP.md](MCP.md).
 
 - `scripts/package.ps1` stages `membridged.exe`, `membridge-mcp.exe`,
   `membridge-sign.exe`, the compiled TypeScript SDK and docs; `scripts/install.ps1`
-  installs them for the current user.
+  installs them for the current user. `scripts/msi.ps1` turns the staged folder
+  into a per-machine MSI with the WiX Toolset v3.
 - It writes `SHA256SUMS.txt` and `update-manifest.json`. `-ManifestKey` signs
   the manifest with the offline Ed25519 release key via
   `membridge-sign sign-json`; `-AuthenticodePfx` signs every executable with
@@ -209,7 +210,8 @@ Run on Windows 11 MSVC on 2026-12-01:
 | `npm --prefix sdks/ts run test:worker` | PASS — 6 checks, including write-failure resume |
 | `node scripts/cold-start.mjs 500` | PASS — 190 ms release cold start to authenticated health on repeat runs (1,011 ms for the first execution after a fresh build while Windows scanned the new binary) |
 | `scripts/package.ps1` + `membridge-sign verify-json` | PASS — zip/SHA256SUMS/manifest produced; Ed25519 manifest signature verified |
-| `scripts/install.ps1` | PASS — current-user install to a temp directory, no key/token copied |
+| `scripts/install.ps1` | PASS - current-user install to a temp directory, no key/token copied |
+| `scripts/msi.ps1` | PASS - WiX 3.14 per-machine MSI; administrative install extracts `membridged.exe`, `membridge-mcp.exe` and `membridge-sign.exe` with hashes matching the staged package |
 | `membridged doctor` | PASS — key/store/schema/token/snapshot/node checks on a fresh data dir |
 | `membridged backup` | PASS — encrypted copy after WAL checkpoint; header is not plaintext and opens with the same key |
 | Linux Secret Service smoke (CI) | PASS — `dbus-run-session` + `gnome-keyring`: init, reopen with the same key, recovery export/restore, `doctor`, serve and authenticated `/v1/health` |
@@ -224,9 +226,10 @@ live outbox regression above used the real node.
 
 ## Deliberately not done in this slice
 
-- **Publisher certificate and optional MSI:** Authenticode signing and the
-  release workflow are implemented; the actual OV/EV certificate and an optional
-  MSI remain release-operator steps. See [RELEASE.md](RELEASE.md).
+- **Publisher certificate:** Authenticode signing and the release workflow are
+  implemented, and the optional MSI is buildable with `scripts/msi.ps1`; the
+  actual OV/EV certificate remains a release-operator step. See
+  [RELEASE.md](RELEASE.md).
 - **Phase 2 snapshots:** implemented separately; see
   [PHASE_2_REPORT.md](PHASE_2_REPORT.md).
 
