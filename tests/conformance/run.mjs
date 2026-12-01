@@ -91,6 +91,7 @@ class Conformance {
     this.contextGraph = null;
     this.identity = null;
     this.kaName = `conformance-${this.runId}`;
+    this.publishUal = null;
   }
 
   record(id, status, detail, evidence = {}) {
@@ -181,10 +182,9 @@ class Conformance {
       'retry_resume',
       'Outbox step resume is a membridge Phase 3 behavior; the live node route contract is documented and will be exercised once the outbox exists.',
     );
-    this.skip(
-      'publish_duplicate',
-      'A duplicate publish requires a funded successful publish first; blocked on the publish funding gate.',
-    );
+    if (!this.checks.some((check) => check.id === 'publish_duplicate')) {
+      this.skip('publish_duplicate', 'No successful publish was available to repeat.');
+    }
 
     const summary = summarize(this.checks);
     const verdict =
@@ -656,6 +656,7 @@ class Conformance {
           ka_id: body.kaId,
           tx_hash: body.txHash,
         });
+        await this.checkDuplicatePublish();
         return;
       }
 
@@ -682,8 +683,10 @@ class Conformance {
           publish_epochs_option_accepted: true,
         },
       );
+      this.skip('publish_duplicate', 'Live publish is blocked, so a duplicate publish cannot be tested.');
     } catch (error) {
       this.block('publish_live', `publish attempt failed at the transport layer: ${error.message}`);
+      this.skip('publish_duplicate', 'Live publish failed at the transport layer.');
     }
   }
 
@@ -709,8 +712,40 @@ class Conformance {
         `publish response missing UAL: ${truncate(response.text)}`,
         { status: response.status, ual: body.ual, ka_id: body.kaId, tx_hash: body.txHash },
       );
+      if (typeof body.ual === 'string' && body.ual.length > 0) {
+        await this.checkDuplicatePublish();
+      }
     } catch (error) {
       this.fail('publish_live', `publish failed: ${error.message}`);
+      this.skip('publish_duplicate', 'Live publish failed, so a duplicate publish cannot be tested.');
+    }
+  }
+
+  async checkDuplicatePublish() {
+    try {
+      const response = await this.request(
+        'POST',
+        `/api/knowledge-assets/${encodeURIComponent(this.kaName)}/vm/publish`,
+        {
+          body: { contextGraphId: this.args.cgId },
+          expected: [200, 201, 400, 409, 500],
+          timeoutMs: Math.max(this.args.timeoutMs, 180_000),
+        },
+      );
+      const body = response.json ?? {};
+      const code = body.code ?? body.errorCode ?? null;
+      const isDuplicate =
+        response.status === 409 &&
+        (code === 'PUBLISH_NOT_FULL_SHARE' || code === 'PUBLISH_INTENT_STALE');
+      this.expect(
+        'publish_duplicate',
+        isDuplicate,
+        `repeat publish rejected with ${response.status}${code ? ` (${code})` : ''}`,
+        `repeat publish returned ${response.status}${code ? ` (${code})` : ''}; expected 409 PUBLISH_NOT_FULL_SHARE or PUBLISH_INTENT_STALE`,
+        { status: response.status, code, error: body.error ?? truncate(response.text) },
+      );
+    } catch (error) {
+      this.fail('publish_duplicate', `request failed: ${error.message}`);
     }
   }
 

@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
   "gate": "0.1",
-  "run_id": "mx3uyo0y-3lgzka",
-  "started_at": "2026-11-30T22:47:11.650Z",
-  "finished_at": "2026-11-30T22:47:17.886Z",
+  "run_id": "mx4h714v-11lesz",
+  "started_at": "2026-12-01T09:09:33.439Z",
+  "finished_at": "2026-12-01T09:10:08.600Z",
   "base_url": "http://127.0.0.1:9200",
   "node": {
     "version": "10.1.3",
@@ -13,7 +13,7 @@
     "network": "DKG V10 Base Testnet",
     "identity_id": "0",
     "has_identity": false,
-    "uptime_ms": 23233761
+    "uptime_ms": 60575552
   },
   "pinned_version": true,
   "identity": {
@@ -29,26 +29,36 @@
     "uri": "did:dkg:context-graph:membridge-conformance",
     "name": "Membridge Conformance",
     "access_policy": "private",
-    "publish_policy": null,
-    "on_chain": null,
+    "publish_policy": "curated",
+    "on_chain": {
+      "id": "1288",
+      "access": "private",
+      "publishPolicy": "curated",
+      "publishAuthority": null,
+      "owner": "0x3af6b30b0e08b73ad605ff2842ce60ea673274b4",
+      "createdAt": null,
+      "active": null,
+      "nameHash": "0x17db04c399f7931252da490b90de8d5008c22a742fc2faeb70c9b33bf0e82f5a",
+      "observedAtBlock": 65970249
+    },
     "is_system": false
   },
-  "knowledge_asset": "conformance-mx3uyo0y-3lgzka",
-  "verdict": "PARTIAL",
+  "knowledge_asset": "conformance-mx4h714v-11lesz",
+  "verdict": "PASS",
   "summary": {
-    "pass": 19,
+    "pass": 21,
     "fail": 0,
-    "blocked": 1,
-    "skip": 3,
+    "blocked": 0,
+    "skip": 2,
     "total": 23
   },
   "checks": [
     {
       "id": "runner_start",
       "status": "pass",
-      "detail": "conformance run mx3uyo0y-3lgzka against http://127.0.0.1:9200",
+      "detail": "conformance run mx4h714v-11lesz against http://127.0.0.1:9200",
       "evidence": {},
-      "at": "2026-11-30T22:47:11.651Z"
+      "at": "2026-12-01T09:09:33.441Z"
     },
     {
       "id": "node_status_public",
@@ -57,7 +67,7 @@
       "evidence": {
         "status": 200
       },
-      "at": "2026-11-30T22:47:11.736Z"
+      "at": "2026-12-01T09:09:33.529Z"
     },
     {
       "id": "node_version_pinned",
@@ -67,14 +77,14 @@
         "version": "10.1.3",
         "commit": "4e3c028abd64dc752a7b2c5dc1d214481d8a375f"
       },
-      "at": "2026-11-30T22:47:11.736Z"
+      "at": "2026-12-01T09:09:33.529Z"
     },
     {
       "id": "auth_required",
       "status": "pass",
       "detail": "unauthenticated identity request rejected with 401",
       "evidence": {},
-      "at": "2026-11-30T22:47:11.740Z"
+      "at": "2026-12-01T09:09:33.534Z"
     },
     {
       "id": "agent_identity",
@@ -88,7 +98,7 @@
         "peerId": "12D3KooWAoTgKhdYzi4Hwm5QBLmnKqryidEUYoPsNttZJQY4Coxb",
         "nodeIdentityId": "0"
       },
-      "at": "2026-11-30T22:47:11.743Z"
+      "at": "2026-12-01T09:09:33.537Z"
     },
     {
       "id": "context_graph_create",
@@ -98,7 +108,7 @@
         "id": "membridge-conformance",
         "name": "Membridge Conformance"
       },
-      "at": "2026-11-30T22:47:14.214Z"
+      "at": "2026-12-01T09:09:36.292Z"
     },
     {
       "id": "context_graph_policy",
@@ -109,11 +119,21 @@
         "uri": "did:dkg:context-graph:membridge-conformance",
         "name": "Membridge Conformance",
         "access_policy": "private",
-        "publish_policy": null,
-        "on_chain": null,
+        "publish_policy": "curated",
+        "on_chain": {
+          "id": "1288",
+          "access": "private",
+          "publishPolicy": "curated",
+          "publishAuthority": null,
+          "owner": "0x3af6b30b0e08b73ad605ff2842ce60ea673274b4",
+          "createdAt": null,
+          "active": null,
+          "nameHash": "0x17db04c399f7931252da490b90de8d5008c22a742fc2faeb70c9b33bf0e82f5a",
+          "observedAtBlock": 65970249
+        },
         "is_system": false
       },
-      "at": "2026-11-30T22:47:14.214Z"
+      "at": "2026-12-01T09:09:36.292Z"
     },
     {
       "id": "duplicate_context_graph",
@@ -125,30 +145,30 @@
           "error": "Context graph \"membridge-conformance\" already exists"
         }
       },
-      "at": "2026-11-30T22:47:14.223Z"
+      "at": "2026-12-01T09:09:36.301Z"
     },
     {
       "id": "knowledge_asset_create",
       "status": "pass",
-      "detail": "created conformance-mx3uyo0y-3lgzka",
+      "detail": "created conformance-mx4h714v-11lesz",
       "evidence": {
         "status": 201,
         "body": {
-          "name": "conformance-mx3uyo0y-3lgzka",
-          "assertionUri": "did:dkg:context-graph:membridge-conformance/_working_memory/0x3af6b30b0e08b73ad605ff2842ce60ea673274b4/36",
+          "name": "conformance-mx4h714v-11lesz",
+          "assertionUri": "did:dkg:context-graph:membridge-conformance/_working_memory/0x3af6b30b0e08b73ad605ff2842ce60ea673274b4/40",
           "alreadyExists": false,
           "status": "draft-open"
         },
         "bare_context_graph_id": "membridge-conformance"
       },
-      "at": "2026-11-30T22:47:14.240Z"
+      "at": "2026-12-01T09:09:36.320Z"
     },
     {
       "id": "auth_reject_bad_request",
       "status": "pass",
       "detail": "identity without credentials rejected with 401",
       "evidence": {},
-      "at": "2026-11-30T22:47:14.242Z"
+      "at": "2026-12-01T09:09:36.322Z"
     },
     {
       "id": "missing_context_graph_rejected",
@@ -158,10 +178,10 @@
         "status": 400,
         "body": {
           "code": "CONTEXT_GRAPH_NOT_FOUND",
-          "error": "Unknown contextGraphId \"membridge-conformance-missing-mx3uyo0y-3lgzka\". Write operations must target an existing context graph. Use /api/context-graph/list or dkg_list_context_graphs and pass the canonical id (for curated graphs, \"<curatorAddress>/<slug>\") or full did:dkg:context-graph:... URI."
+          "error": "Unknown contextGraphId \"membridge-conformance-missing-mx4h714v-11lesz\". Write operations must target an existing context graph. Use /api/context-graph/list or dkg_list_context_graphs and pass the canonical id (for curated graphs, \"<curatorAddress>/<slug>\") or full did:dkg:context-graph:... URI."
         }
       },
-      "at": "2026-11-30T22:47:16.614Z"
+      "at": "2026-12-01T09:09:38.670Z"
     },
     {
       "id": "knowledge_asset_write",
@@ -173,7 +193,7 @@
           "written": 2
         }
       },
-      "at": "2026-11-30T22:47:16.629Z"
+      "at": "2026-12-01T09:09:38.684Z"
     },
     {
       "id": "knowledge_asset_read_wm_quads",
@@ -183,7 +203,7 @@
         "status": 200,
         "quad_count": 2
       },
-      "at": "2026-11-30T22:47:16.634Z"
+      "at": "2026-12-01T09:09:38.689Z"
     },
     {
       "id": "knowledge_asset_finalize",
@@ -191,14 +211,14 @@
       "detail": "sealed with merkleRoot, authorAddress, eip712Digest",
       "evidence": {
         "status": 200,
-        "merkle_root": "0xf35adf6d130d936db29a16f1132deb18a238465691b2e0f2b2d99f2075041c0a",
+        "merkle_root": "0x472e311357c561d81a5d8c7c3c1d0c9bb145a0f4dbf314bb93d9069f8ac9b1e1",
         "author_address": "0x3Af6b30B0e08b73aD605ff2842Ce60Ea673274b4",
         "scheme_version": 1,
         "chain_id": "84532",
-        "ka_ual": "did:dkg:base:84532/0x3af6b30b0e08b73ad605ff2842ce60ea673274b4/36",
+        "ka_ual": "did:dkg:base:84532/0x3af6b30b0e08b73ad605ff2842ce60ea673274b4/40",
         "assertion_version": "1"
       },
-      "at": "2026-11-30T22:47:16.654Z"
+      "at": "2026-12-01T09:09:38.711Z"
     },
     {
       "id": "knowledge_asset_share",
@@ -208,7 +228,7 @@
         "status": 200,
         "response": {}
       },
-      "at": "2026-11-30T22:47:16.928Z"
+      "at": "2026-12-01T09:09:39.963Z"
     },
     {
       "id": "knowledge_asset_history",
@@ -219,50 +239,50 @@
         "body": {
           "contextGraphId": "membridge-conformance",
           "agentAddress": "0x3Af6b30B0e08b73aD605ff2842Ce60Ea673274b4",
-          "name": "conformance-mx3uyo0y-3lgzka",
+          "name": "conformance-mx4h714v-11lesz",
           "state": "promoted",
           "memoryLayer": "SWM",
-          "assertionGraph": "did:dkg:context-graph:membridge-conformance/_shared_memory/0x3af6b30b0e08b73ad605ff2842ce60ea673274b4/36",
+          "assertionGraph": "did:dkg:context-graph:membridge-conformance/_shared_memory/0x3af6b30b0e08b73ad605ff2842ce60ea673274b4/40",
           "events": [
             {
               "type": "created",
-              "timestamp": "2026-11-30T22:47:14.237Z",
+              "timestamp": "2026-12-01T09:09:36.317Z",
               "fromLayer": "none",
               "toLayer": "WM"
             },
             {
               "type": "written",
-              "timestamp": "2026-11-30T22:47:16.627Z",
+              "timestamp": "2026-12-01T09:09:38.682Z",
               "fromLayer": "WM",
               "toLayer": "WM"
             },
             {
               "type": "promoted",
-              "timestamp": "2026-11-30T22:47:16.69Z",
+              "timestamp": "2026-12-01T09:09:39.005Z",
               "fromLayer": "WM",
               "toLayer": "SWM",
-              "shareOperationId": "mx3uyrwy-me9r0a"
+              "shareOperationId": "mx4h75fh-7d3h2o"
             }
           ],
-          "wmCurrentAssertion": "f35adf6d130d936db29a16f1132deb18a238465691b2e0f2b2d99f2075041c0a",
-          "swmCurrentAssertion": "f35adf6d130d936db29a16f1132deb18a238465691b2e0f2b2d99f2075041c0a",
-          "currentShareOperationId": "mx3uyrwy-me9r0a",
+          "wmCurrentAssertion": "472e311357c561d81a5d8c7c3c1d0c9bb145a0f4dbf314bb93d9069f8ac9b1e1",
+          "swmCurrentAssertion": "472e311357c561d81a5d8c7c3c1d0c9bb145a0f4dbf314bb93d9069f8ac9b1e1",
+          "currentShareOperationId": "mx4h75fh-7d3h2o",
           "status": "swm-shared",
-          "kaNumber": "36",
-          "reservedUal": "did:dkg:base:84532/0x3af6b30b0e08b73ad605ff2842ce60ea673274b4/36"
+          "kaNumber": "40",
+          "reservedUal": "did:dkg:base:84532/0x3af6b30b0e08b73ad605ff2842ce60ea673274b4/40"
         }
       },
-      "at": "2026-11-30T22:47:16.933Z"
+      "at": "2026-12-01T09:09:39.969Z"
     },
     {
       "id": "query_shared_memory",
       "status": "pass",
-      "detail": "SPARQL returned 4 SWM bindings",
+      "detail": "SPARQL returned 5 SWM bindings",
       "evidence": {
         "status": 200,
-        "bindings": 4
+        "bindings": 5
       },
-      "at": "2026-11-30T22:47:16.942Z"
+      "at": "2026-12-01T09:09:40.115Z"
     },
     {
       "id": "private_content_api",
@@ -271,16 +291,16 @@
       "evidence": {
         "probes": [
           {
-            "route": "/api/knowledge-assets/conformance-mx3uyo0y-3lgzka/private?contextGraphId=membridge-conformance",
+            "route": "/api/knowledge-assets/conformance-mx4h714v-11lesz/private?contextGraphId=membridge-conformance",
             "status": 404
           },
           {
-            "route": "/api/knowledge-assets/conformance-mx3uyo0y-3lgzka/private-content?contextGraphId=membridge-conformance",
+            "route": "/api/knowledge-assets/conformance-mx4h714v-11lesz/private-content?contextGraphId=membridge-conformance",
             "status": 404
           }
         ]
       },
-      "at": "2026-11-30T22:47:16.947Z"
+      "at": "2026-12-01T09:09:40.120Z"
     },
     {
       "id": "wallet_balances",
@@ -288,24 +308,34 @@
       "detail": "read 3 wallets",
       "evidence": {
         "chain_id": "base:84532",
-        "eth_total": 0,
-        "trac_total": 0,
+        "eth_total": 0.002965057085219314,
+        "trac_total": 2900,
         "symbol": "v9TRAC"
       },
-      "at": "2026-11-30T22:47:17.528Z"
+      "at": "2026-12-01T09:09:40.771Z"
     },
     {
       "id": "publish_live",
-      "status": "blocked",
-      "detail": "publish blocked by node with HTTP 500; reason=rpc_scan_budget",
+      "status": "pass",
+      "detail": "published to VM with UAL did:dkg:base:84532/0x3af6b30b0e08b73ad605ff2842ce60ea673274b4/40",
       "evidence": {
-        "status": 500,
-        "code": null,
-        "reason": "rpc_scan_budget",
-        "error": "resolveContextGraphIdByNameHash: historical ContextGraphCreated scan would need 11320 eth_getLogs calls over blocks [43145986, 65784846] at a 2000-block window (budget 6750 pages).",
-        "publish_epochs_option_accepted": true
+        "status": 200,
+        "ual": "did:dkg:base:84532/0x3af6b30b0e08b73ad605ff2842ce60ea673274b4/40",
+        "ka_id": "26670025306398379451761563214802866712940954590211705082062626926811531968552",
+        "tx_hash": "0x238b57a4fdc742834f9db9254af2f94dec55561841ccb4b088f2a2b3c0cd69ae"
       },
-      "at": "2026-11-30T22:47:17.885Z"
+      "at": "2026-12-01T09:10:08.568Z"
+    },
+    {
+      "id": "publish_duplicate",
+      "status": "pass",
+      "detail": "repeat publish rejected with 409 (PUBLISH_NOT_FULL_SHARE)",
+      "evidence": {
+        "status": 409,
+        "code": "PUBLISH_NOT_FULL_SHARE",
+        "error": "Cannot publish \"conformance-mx4h714v-11lesz\" in context graph \"membridge-conformance\": it is not a complete full share resident in Shared Memory (a subset/partial share, an explicitly-unsealed share, or an already-consumed/published share). Seal and share the full asset (entities:\"all\") before publishing."
+      },
+      "at": "2026-12-01T09:10:08.599Z"
     },
     {
       "id": "node_offline_error",
@@ -314,21 +344,14 @@
       "evidence": {
         "error": "TypeError"
       },
-      "at": "2026-11-30T22:47:17.886Z"
+      "at": "2026-12-01T09:10:08.600Z"
     },
     {
       "id": "retry_resume",
       "status": "skip",
       "detail": "Outbox step resume is a membridge Phase 3 behavior; the live node route contract is documented and will be exercised once the outbox exists.",
       "evidence": {},
-      "at": "2026-11-30T22:47:17.886Z"
-    },
-    {
-      "id": "publish_duplicate",
-      "status": "skip",
-      "detail": "A duplicate publish requires a funded successful publish first; blocked on the publish funding gate.",
-      "evidence": {},
-      "at": "2026-11-30T22:47:17.886Z"
+      "at": "2026-12-01T09:10:08.600Z"
     }
   ]
 }
