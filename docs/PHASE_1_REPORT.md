@@ -2,9 +2,13 @@
 
 **Date:** 2026-12-01
 **Scope:** encrypted production store, DPAPI key bootstrap, loopback HTTP daemon,
-durable share/publish intake, real TypeScript SDK
-**Gate 0.1:** **OPEN/PARTIAL** — not changed by this slice. No live publish was
-attempted and no UAL is claimed.
+durable share/publish intake, real TypeScript SDK, offline export, MCP adapter
+**Gate 0.1:** **PASS** — live VM publish returned UAL
+`did:dkg:base:84532/0x3af6b30b0e08b73ad605ff2842ce60ea673274b4/40` and txHash
+`0x238b57a4fdc742834f9db9254af2f94dec55561841ccb4b088f2a2b3c0cd69ae`;
+a repeat publish was rejected with `409 PUBLISH_NOT_FULL_SHARE`. Evidence:
+[PHASE_0_REPORT.md](PHASE_0_REPORT.md) and
+[`tests/conformance/results/latest.json`](../tests/conformance/results/latest.json).
 **Authority:** [ADR 0001](adr/0001-local-first-v1.md) authorizes local-first
 implementation without a funded node.
 
@@ -117,7 +121,7 @@ Run on Windows 11 MSVC on 2026-12-01:
 |---|---|
 | `cargo fmt --all -- --check` | PASS |
 | `cargo clippy --workspace --all-targets -- -D warnings` | PASS |
-| `cargo test --workspace` | PASS — 38 tests |
+| `cargo test --workspace` | PASS — 41 tests, including raw HTTP boundary and 10 concurrent clients |
 | `cargo build --release --workspace` | PASS |
 | `npm --prefix sdks/ts run build` | PASS |
 | `npm --prefix sdks/ts run test:integration` | PASS — 20 checks |
@@ -125,7 +129,8 @@ Run on Windows 11 MSVC on 2026-12-01:
 
 The integration suite uses two small mock node servers only to exercise the
 daemon's readiness probe (`funding_required`, `queued`). They are labelled test
-fixtures; they are not conformance evidence and Gate 0.1 remains OPEN.
+fixtures and are not part of the separate live Gate 0.1 evidence, which used the
+real pinned node and Base Sepolia transactions.
 
 ## Deliberately not done in this slice
 
@@ -138,7 +143,9 @@ fixtures; they are not conformance evidence and Gate 0.1 remains OPEN.
 - **HTTPS node probing:** the readiness probe supports `http://` nodes only.
   Remote HTTPS support belongs to the Phase 3 bridge.
 - **Key export/recovery CLI.**
-- **Live DKG publish:** Gate 0.1 is still OPEN/PARTIAL.
+- **membridge outbox worker:** the live route contract is verified, but the
+  daemon still queues jobs instead of executing create → write → finalize →
+  share → publish. That worker is the next Phase 3 item.
 
 ## Next scheduled work
 
