@@ -50,6 +50,23 @@ jobs:
         working-directory: sdks/ts
         run: npm run build
 
+      - name: Install WiX Toolset
+        run: choco install wixtoolset --version=3.14.1.20250415 -y --no-progress
+
+      - name: Build release package and MSI
+        shell: pwsh
+        run: |
+          powershell -ExecutionPolicy Bypass -File scripts/package.ps1 -Version 0.1.0
+          $wix = Join-Path ${env:ProgramFiles(x86)} 'WiX Toolset v3.14\bin'
+          powershell -ExecutionPolicy Bypass -File scripts/msi.ps1 -Version 0.1.0 -WixBin $wix
+
+      - name: Upload MSI
+        uses: actions/upload-artifact@v4
+        with:
+          name: membridge-msi
+          path: artifacts/release/membridge-0.1.0-win-x64.msi
+          if-no-files-found: error
+
       - name: SDK integration
         working-directory: sdks/ts
         run: npm run test:integration
