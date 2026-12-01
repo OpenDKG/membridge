@@ -188,10 +188,10 @@ Post-Phase-1: the v1.1 Python SDK slice is implemented under `sdks/py` and
 included in the Windows package; signed delta snapshots are implemented with
 atomic upsert/delete application; `membridge-sign` has a generic EIP-712
 secp256k1 signing primitive with live V10 `AuthorAttestation` digest parity,
-public RDFC-1.0 blank-node Merkle parity, public/private commitment composition
-and `eip712-sign-finalize` for signing a node seal (private-partition
-skolemization still node-side); and Linux uses an Argon2id passphrase key
-fallback with CI build/test coverage.
+public RDFC-1.0 blank-node Merkle parity, private-partition skolemization,
+public/private commitment composition and `eip712-sign-finalize` for signing a
+node seal; and Linux uses an Argon2id passphrase key fallback with CI
+build/test coverage.
 
 ## Verification
 

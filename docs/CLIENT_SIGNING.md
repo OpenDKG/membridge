@@ -32,6 +32,11 @@ membridge-sign v10-merkle `
   --private-roots 0x<root1>,0x<root2> `
   --expect 0x...
 
+membridge-sign v10-merkle `
+  --quads public.json `
+  --private-quads private.json `
+  --expect 0x...
+
 membridge-sign eip712-sign-finalize `
   --finalize finalize.json `
   --key D:\offline\wallet.key `
@@ -111,8 +116,12 @@ Live evidence:
 - public one-quad and blank-node roots match the node;
 - the private composition vectors match the node algorithm.
 
-Still node-side: private-partition skolemization (shared public/private blank
-nodes), literal value-space normalization beyond the canonical input form, and
-the node's exact `ka-skolem` collision checks. For those graphs, let the node
-produce `merkleRoot` and finalize, then verify the digest before using the
-signature.
+`--private-quads` canonicalizes the private partition after grounding shared
+blank nodes to public `urn:dkg:ka-skolem:c14nN` IRIs; private-only nodes use
+`urn:dkg:ka-skolem:private:c14nN`. The private path is covered by node-algorithm
+vectors, not a live private-quad publish.
+
+Still node-side: literal value-space normalization beyond the canonical input
+form, the node's exact `ka-skolem` collision checks, and live private-quad
+publishing evidence. For those graphs, let the node produce `merkleRoot` and
+finalize, then verify the digest before using the signature.

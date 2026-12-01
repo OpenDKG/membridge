@@ -27,9 +27,9 @@ A dependency-free Python SDK is available under
 [`sdks/py`](sdks/py/README.md). Signed delta snapshots, a Linux Argon2id
 passphrase key fallback, and client-side EIP-712 signing with verified V10
 `AuthorAttestation` typed-data parity, direct finalize signing, V10 public
-RDFC-1.0 blank-node canonicalization and public/private commitment composition
-are implemented. Private-partition skolemization and Secret Service keyring
-support remain v1.1 work.
+RDFC-1.0 blank-node canonicalization, private-partition skolemization and
+public/private commitment composition are implemented. Secret Service keyring
+support and live private-quad evidence remain v1.1 work.
 
 | Gate | Status |
 |---|---|
