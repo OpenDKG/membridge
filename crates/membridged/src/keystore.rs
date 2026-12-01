@@ -249,6 +249,11 @@ fn write_private_file(path: &Path, bytes: &[u8]) -> Result<(), KeyError> {
     result
 }
 
+/// Public wrapper for writing a new current-user-only file.
+pub fn write_private_file_once(path: &Path, bytes: &[u8]) -> Result<(), KeyError> {
+    write_private_file_new(path, bytes)
+}
+
 /// Create a new private file without overwriting an existing artifact.
 fn write_private_file_new(path: &Path, bytes: &[u8]) -> Result<(), KeyError> {
     let mut options = OpenOptions::new();

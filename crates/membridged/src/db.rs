@@ -11,6 +11,7 @@ use crate::fts;
 use crate::ids;
 use crate::jcs::{self, JcsError};
 use crate::migrations::{self, MigrationError};
+use crate::snapshot::{SnapshotError, SnapshotRecord, VerifiedSnapshot};
 use crate::store::{Cell, Store, StoreError, Value as SqlValue};
 use crate::time::now_rfc3339;
 
@@ -147,6 +148,9 @@ pub enum DbError {
     #[error(transparent)]
     Serde(#[from] serde_json::Error),
 
+    #[error(transparent)]
+    Snapshot(#[from] SnapshotError),
+
     #[error("invalid input: {0}")]
     Invalid(String),
 
@@ -220,6 +224,29 @@ pub struct NewJob {
 pub struct JobBlocker {
     pub code: &'static str,
     pub message: String,
+}
+
+/// Active snapshot records plus manifest status.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActiveSnapshot {
+    pub manifest: SnapshotStatus,
+    pub records: Vec<SnapshotRecord>,
+    pub rules_status: &'static str,
+}
+
+/// Active snapshot metadata for status output.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SnapshotStatus {
+    pub snapshot_id: String,
+    pub key_id: String,
+    pub version: i64,
+    pub issued_at: String,
+    pub expires_at: String,
+    pub record_count: i64,
+    pub bundle_sha256: String,
+    pub rules_status: &'static str,
 }
 
 /// A claimed outbox job handed to the worker.
@@ -492,8 +519,7 @@ impl Database {
 
         Ok(FindPage {
             items,
-            // No baseline snapshot engine is installed yet; do not claim fresh.
-            rules_status: "stale",
+            rules_status: self.rules_status()?,
             total,
         })
     }
@@ -846,6 +872,151 @@ impl Database {
             &[SqlValue::Text(&now_rfc3339())],
         )?;
         Ok(changed)
+    }
+
+    /// Verify-apply a signed snapshot atomically.
+    pub fn apply_snapshot(&self, snapshot: &VerifiedSnapshot) -> Result<(), DbError> {
+        let max_version = self.store.query_i64(
+            "SELECT COALESCE(MAX(version), 0) FROM snapshot_manifests",
+            &[],
+        )?;
+        if snapshot.manifest.version <= max_version {
+            return Err(SnapshotError::Rollback {
+                found: snapshot.manifest.version,
+                active: max_version,
+            }
+            .into());
+        }
+
+        let now = now_rfc3339();
+        let manifest = &snapshot.manifest;
+        let audit_metadata = json!({
+            "snapshotId": manifest.snapshot_id,
+            "version": manifest.version,
+            "keyId": manifest.key_id,
+            "bundleSha256": snapshot.bundle_sha256,
+        })
+        .to_string();
+
+        self.store.transaction(|tx| {
+            tx.execute(
+                "INSERT INTO snapshot_manifests(
+                    snapshot_id, key_id, version, issued_at, expires_at, record_count,
+                    signature, bundle_sha256, verified_at, active
+                 ) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 0)",
+                &[
+                    SqlValue::Text(&manifest.snapshot_id),
+                    SqlValue::Text(&manifest.key_id),
+                    SqlValue::Integer(manifest.version),
+                    SqlValue::Text(&manifest.issued_at),
+                    SqlValue::Text(&manifest.expires_at),
+                    SqlValue::Integer(manifest.record_count as i64),
+                    SqlValue::Text(&snapshot.signature),
+                    SqlValue::Text(&snapshot.bundle_sha256),
+                    SqlValue::Text(&now),
+                ],
+            )?;
+
+            for record in &snapshot.records {
+                let data_json =
+                    serde_json::to_string(&record.data).expect("snapshot data serializes");
+                tx.execute(
+                    "INSERT INTO snapshot_records(snapshot_id, record_id, type, key, data_json)
+                     VALUES(?1, ?2, ?3, ?4, ?5)",
+                    &[
+                        SqlValue::Text(&manifest.snapshot_id),
+                        SqlValue::Text(&record.record_id),
+                        SqlValue::Text(&record.record_type),
+                        SqlValue::Text(&record.key),
+                        SqlValue::Text(&data_json),
+                    ],
+                )?;
+            }
+
+            tx.execute(
+                "UPDATE snapshot_manifests SET active = 0 WHERE active = 1",
+                &[],
+            )?;
+            tx.execute(
+                "UPDATE snapshot_manifests SET active = 1 WHERE snapshot_id = ?1",
+                &[SqlValue::Text(&manifest.snapshot_id)],
+            )?;
+            insert_audit(
+                tx,
+                "daemon",
+                "snapshot_apply",
+                Some(&manifest.snapshot_id),
+                &audit_metadata,
+            )?;
+            Ok(())
+        })?;
+        Ok(())
+    }
+
+    /// Freshness of the active verified rule set.
+    pub fn rules_status(&self) -> Result<&'static str, DbError> {
+        let rows = self.store.query_rows(
+            "SELECT expires_at FROM snapshot_manifests WHERE active = 1 LIMIT 1",
+            &[],
+        )?;
+        let Some(row) = rows.first() else {
+            return Ok("stale");
+        };
+        let expires_at = row.first().and_then(Cell::as_str).unwrap_or_default();
+        if expires_at <= now_rfc3339().as_str() {
+            Ok("stale")
+        } else {
+            Ok("fresh")
+        }
+    }
+
+    /// Active snapshot metadata for status commands.
+    pub fn active_snapshot(&self) -> Result<Option<SnapshotStatus>, DbError> {
+        let rows = self.store.query_rows(
+            "SELECT snapshot_id, key_id, version, issued_at, expires_at, record_count, \
+                    bundle_sha256 FROM snapshot_manifests WHERE active = 1 LIMIT 1",
+            &[],
+        )?;
+        let Some(row) = rows.first() else {
+            return Ok(None);
+        };
+        Ok(Some(SnapshotStatus {
+            snapshot_id: text_at(row, 0)?,
+            key_id: text_at(row, 1)?,
+            version: row.get(2).and_then(Cell::as_i64).unwrap_or(0),
+            issued_at: text_at(row, 3)?,
+            expires_at: text_at(row, 4)?,
+            record_count: row.get(5).and_then(Cell::as_i64).unwrap_or(0),
+            bundle_sha256: text_at(row, 6)?,
+            rules_status: self.rules_status()?,
+        }))
+    }
+
+    /// Active snapshot plus all verified records, for offline baseline reads.
+    pub fn active_snapshot_bundle(&self) -> Result<Option<ActiveSnapshot>, DbError> {
+        let Some(manifest) = self.active_snapshot()? else {
+            return Ok(None);
+        };
+        let rows = self.store.query_rows(
+            "SELECT record_id, type, key, data_json FROM snapshot_records \
+             WHERE snapshot_id = ?1 ORDER BY record_id",
+            &[SqlValue::Text(&manifest.snapshot_id)],
+        )?;
+        let mut records = Vec::with_capacity(rows.len());
+        for row in rows {
+            let data_json = text_at(&row, 3)?;
+            records.push(SnapshotRecord {
+                record_id: text_at(&row, 0)?,
+                record_type: text_at(&row, 1)?,
+                key: text_at(&row, 2)?,
+                data: serde_json::from_str(&data_json)?,
+            });
+        }
+        Ok(Some(ActiveSnapshot {
+            rules_status: manifest.rules_status,
+            manifest,
+            records,
+        }))
     }
 
     /// Append an audit event. Metadata must not contain secrets or memory data.
@@ -1297,6 +1468,49 @@ mod tests {
                 .unwrap(),
             1
         );
+    }
+
+    #[test]
+    fn applies_a_verified_snapshot_and_rejects_rollback() {
+        use crate::snapshot::{
+            KeyRegistry, RegistryKey, SnapshotRecord, generate_keypair, load_keypair, sign_bundle,
+            verify_bundle,
+        };
+
+        let db = temp_database();
+        let (pkcs8, public) = generate_keypair().unwrap();
+        let pair = load_keypair(pkcs8.as_slice()).unwrap();
+        let registry = KeyRegistry {
+            keys: vec![RegistryKey {
+                key_id: "curator-test".to_owned(),
+                public_key: public,
+                revoked: false,
+            }],
+        };
+        let records = vec![SnapshotRecord {
+            record_id: "rule-1".to_owned(),
+            record_type: "rule".to_owned(),
+            key: "BB-042".to_owned(),
+            data: json!({"severity": "high"}),
+        }];
+        let bundle = sign_bundle(&pair, "curator-test", 1, records, None, None).unwrap();
+        let verified = verify_bundle(&bundle, &registry, &crate::time::now_rfc3339()).unwrap();
+
+        db.apply_snapshot(&verified).unwrap();
+        let status = db.active_snapshot().unwrap().unwrap();
+        assert_eq!(status.version, 1);
+        assert_eq!(status.record_count, 1);
+        assert_eq!(status.rules_status, "fresh");
+        assert_eq!(db.find(FindQuery::default()).unwrap().rules_status, "fresh");
+        assert_eq!(
+            db.store
+                .query_i64("SELECT count(*) FROM snapshot_records", &[])
+                .unwrap(),
+            1
+        );
+
+        let again = verify_bundle(&bundle, &registry, &crate::time::now_rfc3339()).unwrap();
+        assert!(db.apply_snapshot(&again).is_err());
     }
 
     #[test]

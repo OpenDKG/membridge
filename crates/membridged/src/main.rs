@@ -16,6 +16,7 @@ use membridge::db::Database;
 use membridge::export;
 use membridge::keystore::{self, Paths};
 use membridge::node::NodeConfig;
+use membridge::snapshot::{KeyRegistry, verify_bundle};
 use membridge::worker;
 use serde_json::json;
 
@@ -44,6 +45,50 @@ enum Command {
     KeyRestoreRecovery(KeyRestoreArgs),
     /// Export one local memory as JSON-LD or N-Quads. Never contacts a node.
     Export(ExportArgs),
+    /// Verify, apply or inspect signed baseline snapshots.
+    Snapshot(SnapshotArgs),
+}
+
+#[derive(Debug, Args)]
+struct SnapshotArgs {
+    #[command(subcommand)]
+    action: SnapshotAction,
+}
+
+#[derive(Debug, Subcommand)]
+enum SnapshotAction {
+    /// Verify a bundle against a pinned key registry without changing the store.
+    Verify(SnapshotVerifyArgs),
+    /// Verify and atomically apply a bundle.
+    Apply(SnapshotApplyArgs),
+    /// Show the active snapshot and rules freshness.
+    Status(DataArgs),
+}
+
+#[derive(Debug, Args)]
+struct SnapshotVerifyArgs {
+    /// Compressed snapshot bundle.
+    #[arg(long)]
+    bundle: PathBuf,
+
+    /// Pinned key registry JSON.
+    #[arg(long)]
+    keys: PathBuf,
+}
+
+#[derive(Debug, Args)]
+struct SnapshotApplyArgs {
+    /// Compressed snapshot bundle.
+    #[arg(long)]
+    bundle: PathBuf,
+
+    /// Pinned key registry JSON.
+    #[arg(long)]
+    keys: PathBuf,
+
+    /// Data directory. Defaults to %LOCALAPPDATA%\membridge on Windows.
+    #[arg(long)]
+    data_dir: Option<PathBuf>,
 }
 
 #[derive(Debug, Args)]
@@ -150,6 +195,7 @@ fn run() -> Result<()> {
         Command::KeyExportRecovery(args) => key_export_recovery(&args),
         Command::KeyRestoreRecovery(args) => key_restore_recovery(&args),
         Command::Export(args) => export_memory(&args),
+        Command::Snapshot(args) => snapshot(&args),
     }
 }
 
@@ -220,6 +266,62 @@ fn key_status(args: &DataArgs) -> Result<()> {
     println!("key present: {}", paths.key_path.exists());
     println!("database present: {}", paths.db_path.exists());
     Ok(())
+}
+
+fn snapshot(args: &SnapshotArgs) -> Result<()> {
+    match &args.action {
+        SnapshotAction::Verify(args) => {
+            let verified = verify_files(&args.bundle, &args.keys)?;
+            print_snapshot_summary(&verified);
+            Ok(())
+        }
+        SnapshotAction::Apply(args) => {
+            let verified = verify_files(&args.bundle, &args.keys)?;
+            let paths =
+                Paths::resolve(args.data_dir.as_deref()).context("resolve data directory")?;
+            let key = keystore::load_or_create_key(&paths).context("open DPAPI database key")?;
+            let database = Database::open(&paths.db_path, &key).context("open encrypted store")?;
+            database
+                .apply_snapshot(&verified)
+                .context("apply signed snapshot")?;
+            println!("applied snapshot: {}", verified.manifest.snapshot_id);
+            println!("version: {}", verified.manifest.version);
+            println!("records: {}", verified.manifest.record_count);
+            Ok(())
+        }
+        SnapshotAction::Status(data) => {
+            let paths =
+                Paths::resolve(data.data_dir.as_deref()).context("resolve data directory")?;
+            let key = keystore::load_or_create_key(&paths).context("open DPAPI database key")?;
+            let database = Database::open(&paths.db_path, &key).context("open encrypted store")?;
+            match database.active_snapshot().context("read active snapshot")? {
+                Some(status) => {
+                    println!("{}", serde_json::to_string_pretty(&status)?);
+                }
+                None => println!("no active snapshot; rulesStatus=stale"),
+            }
+            Ok(())
+        }
+    }
+}
+
+fn verify_files(bundle: &PathBuf, keys: &PathBuf) -> Result<membridge::snapshot::VerifiedSnapshot> {
+    let registry_bytes = fs::read(keys).with_context(|| format!("read {}", keys.display()))?;
+    let registry = KeyRegistry::from_json(&registry_bytes).context("parse key registry")?;
+    let bundle_bytes = fs::read(bundle).with_context(|| format!("read {}", bundle.display()))?;
+    let verified = verify_bundle(&bundle_bytes, &registry, &membridge::time::now_rfc3339())
+        .context("verify snapshot")?;
+    Ok(verified)
+}
+
+fn print_snapshot_summary(snapshot: &membridge::snapshot::VerifiedSnapshot) {
+    println!("snapshot: {}", snapshot.manifest.snapshot_id);
+    println!("version: {}", snapshot.manifest.version);
+    println!("key: {}", snapshot.manifest.key_id);
+    println!("records: {}", snapshot.manifest.record_count);
+    println!("issued: {}", snapshot.manifest.issued_at);
+    println!("expires: {}", snapshot.manifest.expires_at);
+    println!("bundle: {}", snapshot.bundle_sha256);
 }
 
 fn key_export_recovery(args: &KeyExportArgs) -> Result<()> {

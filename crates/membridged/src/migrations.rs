@@ -34,10 +34,11 @@ pub enum MigrationError {
 }
 
 /// Ordered migration list. Append only; never edit an applied migration.
-pub const MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    name: "core_store",
-    sql: r#"
+pub const MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        name: "core_store",
+        sql: r#"
         CREATE TABLE memories (
             id TEXT PRIMARY KEY,
             namespace TEXT NOT NULL,
@@ -131,7 +132,41 @@ pub const MIGRATIONS: &[Migration] = &[Migration {
         CREATE INDEX audit_events_timestamp_idx ON audit_events(timestamp);
         CREATE INDEX audit_events_action_idx ON audit_events(action);
     "#,
-}];
+    },
+    Migration {
+        version: 2,
+        name: "snapshot_store",
+        sql: r#"
+            CREATE TABLE snapshot_manifests (
+                snapshot_id TEXT PRIMARY KEY,
+                key_id TEXT NOT NULL,
+                version INTEGER NOT NULL UNIQUE,
+                issued_at TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                record_count INTEGER NOT NULL,
+                signature TEXT NOT NULL,
+                bundle_sha256 TEXT NOT NULL,
+                verified_at TEXT NOT NULL,
+                active INTEGER NOT NULL DEFAULT 0 CHECK (active IN (0, 1))
+            );
+
+            CREATE UNIQUE INDEX snapshot_active_idx
+                ON snapshot_manifests(active) WHERE active = 1;
+
+            CREATE TABLE snapshot_records (
+                snapshot_id TEXT NOT NULL REFERENCES snapshot_manifests(snapshot_id) ON DELETE CASCADE,
+                record_id TEXT NOT NULL,
+                type TEXT NOT NULL,
+                key TEXT NOT NULL,
+                data_json TEXT NOT NULL,
+                PRIMARY KEY (snapshot_id, record_id)
+            );
+
+            CREATE INDEX snapshot_records_type_idx ON snapshot_records(type);
+            CREATE INDEX snapshot_records_key_idx ON snapshot_records(key);
+        "#,
+    },
+];
 
 /// Apply every pending migration and verify every applied checksum.
 pub fn run(store: &Store) -> Result<(), MigrationError> {

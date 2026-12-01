@@ -400,6 +400,16 @@ fn route(state: &State, request: &Request) -> Result<HttpResponse, HttpError> {
     {
         return get_job(state, job_id);
     }
+    if request.path == "/v1/snapshots/active" && request.method == "GET" {
+        let db = lock_db(state)?;
+        let snapshot = db.active_snapshot_bundle().map_err(map_db_error)?;
+        drop(db);
+        return snapshot
+            .map(|snapshot| HttpResponse::json(200, &snapshot))
+            .ok_or_else(|| {
+                HttpError::new(404, "SNAPSHOT_NOT_FOUND", "no active snapshot is applied")
+            });
+    }
 
     Err(HttpError::new(
         404,
@@ -477,8 +487,8 @@ fn find(state: &State, request: &Request) -> Result<HttpResponse, HttpError> {
     let body: FindBody = parse_json(&request.body)?;
     if body.include_snapshots == Some(true) {
         return Err(HttpError::bad_request(
-            "SNAPSHOTS_NOT_AVAILABLE",
-            "baseline snapshots are not installed in this build",
+            "SNAPSHOT_MERGE_NOT_AVAILABLE",
+            "active snapshot records are served at /v1/snapshots/active; merging them into find is not implemented yet",
         ));
     }
 
