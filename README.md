@@ -11,10 +11,11 @@ an explicit `share` or `publish` request.
 
 Phase 1 local-first slices are implemented: encrypted store migrations, DPAPI
 key bootstrap, RFC 8785 content hashes, `remember`/`find`, the loopback HTTP
-daemon, durable share/publish intake, offline export, the real TypeScript SDK
-and the five-tool MCP stdio adapter. The daemon works without a funded DKG
-node; live publish remains optional and is never reported as a success without
-a real UAL.
+daemon, the durable outbox worker, offline export, the real TypeScript SDK and
+the five-tool MCP stdio adapter. The daemon works without a funded DKG node;
+with a funded node, the worker executes the verified publish sequence and only
+reports the UAL returned by the node. A live publish through `membridged`
+succeeded on Base Sepolia with UAL `.../41`.
 
 | Gate | Status |
 |---|---|
@@ -22,9 +23,9 @@ a real UAL.
 | 0.2 — Windows encrypted SQLite/FTS5/DPAPI | PASS: 20/20 checks |
 
 The owner approved local-first v1.0 in
-[ADR 0001](docs/adr/0001-local-first-v1.md). `share`/`publish` queue and report
-`node_unavailable` / `funding_required` until a real node is configured; they
-never claim success without a UAL.
+[ADR 0001](docs/adr/0001-local-first-v1.md). `share`/`publish` persist durable
+jobs. Without a funded node they report `node_unavailable` / `funding_required`;
+with one, the worker executes them and never claims success without a UAL.
 
 See [docs/PHASE_0_REPORT.md](docs/PHASE_0_REPORT.md) for gate evidence,
 [docs/PHASE_1_REPORT.md](docs/PHASE_1_REPORT.md) for the current implementation
@@ -94,6 +95,7 @@ npm --prefix sdks/ts install
 npm --prefix sdks/ts run build
 npm --prefix sdks/ts run test:integration
 npm --prefix sdks/ts run test:mcp
+npm --prefix sdks/ts run test:worker
 ```
 
 Full local verification, including the Gate 0.2 spike:

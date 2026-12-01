@@ -31,8 +31,8 @@ The node is supplied by the user (BYO node). If it is absent, `remember`,
 
 | Component | Responsibility | Phase |
 |---|---|---|
-| `membridged` | Sole owner of the encrypted database, HTTP API, outbox, snapshot verifier | 1–3 |
-| `membridge-mcp` | MCP stdio adapter exposing exactly five tools | 4 |
+| `membridged` | Sole owner of the encrypted database, HTTP API, outbox worker, snapshot verifier | 1–3 |
+| `membridge-mcp` | MCP stdio adapter exposing exactly five tools | done |
 | `membridge-sign` | Curator CLI for signing baseline snapshot manifests | 2 |
 | `membridge-client` (TS) | Thin `fetch` client, zero native addons | 5 |
 | `membridge-sqlite3mc-sys` | Audited SQLite3MC FFI/build glue | 0+ |
@@ -50,7 +50,7 @@ Core tables (Phase 1):
 - `memories_fts` (FTS5 external content + triggers)
 - `outbox_jobs` with a frozen JSON-LD payload and step-level remote stage
 - `audit_events`
-- `snapshot_manifests` and `snapshot_records`
+- `snapshot_manifests` and `snapshot_records` (planned in Phase 2)
 
 A local record defaults to `visibility: "local"`. It leaves the machine only
 through an explicit `share()` or `publish()`.
@@ -59,17 +59,18 @@ through an explicit `share()` or `publish()`.
 
 ```text
 queued
-  -> created      (remote asset handle persisted)
+  -> created      (deterministic asset name persisted in remote_asset_id)
   -> written
   -> finalized
   -> shared
-  -> publish_submitted
-  -> completed
+  -> completed    (node UAL persisted for publish)
 ```
 
-Each step persists its remote handle before the next call. A crash resumes
-from the last recorded stage. The outbox payload is frozen at enqueue time so
-later local edits cannot mutate an in-flight publish.
+Each step persists its remote handle before the next call. A crash resumes from
+the last recorded stage. A retried create reuses the same deterministic name,
+so it cannot mint a second Knowledge Asset. The outbox payload is frozen at
+enqueue time so later local edits cannot mutate an in-flight publish. A publish
+conflict on retry is resolved from node history, never by minting again.
 
 ## Trust boundaries
 
@@ -98,11 +99,12 @@ later local edits cannot mutate an in-flight publish.
 
 ## Phase 0 evidence
 
-- Gate 0.1: live off-chain lifecycle passes; publish is blocked by the test
-  node's funding/RPC state. See [DKG_V10_COMPAT.md](DKG_V10_COMPAT.md).
-- Gate 0.2: encrypted SQLite, WAL, FTS5 and DPAPI pass on Windows 11 MSVC. See
-  [PHASE_0_REPORT.md](PHASE_0_REPORT.md).
+- Gate 0.1: PASS — live VM publish with UAL `.../40` and duplicate rejection on
+  the pinned v10.1.3 node. See [DKG_V10_COMPAT.md](DKG_V10_COMPAT.md).
+- Gate 0.2: PASS — encrypted SQLite, WAL, FTS5 and DPAPI on Windows 11 MSVC.
+  See [PHASE_0_REPORT.md](PHASE_0_REPORT.md).
 
-ADR 0001 authorizes local-first Phase 1 work while Gate 0.1 stays OPEN. Any
-live-publish compatibility claim still requires Gate 0.1 PASS with a real UAL
-and transaction hash.
+A later live publish through `membridged`'s own outbox worker succeeded with UAL
+`.../41`; see [PHASE_1_REPORT.md](PHASE_1_REPORT.md). Any new live-publish claim
+still requires a real node UAL and transaction hash, never a locally constructed
+one.

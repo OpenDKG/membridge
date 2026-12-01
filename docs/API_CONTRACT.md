@@ -75,8 +75,10 @@ const shared = await mem.share(item.id, {
 
 Without a usable node the job is still stored durably and returns
 `status: "blocked"` with `state.code` of `node_unavailable` or
-`funding_required`. `expectedAccessPolicy` is persisted for the Phase 3
-pre-flight check; it is not yet enforced before enqueue.
+`funding_required`. When the node is ready, `expectedAccessPolicy` is checked
+against the node's Context Graph list before enqueue; a mismatch returns
+`409 ACCESS_POLICY_MISMATCH` and creates no job. The background worker then
+performs create → write → finalize → share.
 
 ## 4. `publish`
 
@@ -96,8 +98,11 @@ const pub = await mem.publish(item.id, {
 //    }
 ```
 
-`publish` is always asynchronous. A `blocked` job is not a success. The SDK and
-daemon never report a UAL unless a live node returned one.
+`publish` is always asynchronous. A `blocked` job is not a success. The worker
+runs create → write → finalize → share → publish and persists each remote stage
+before the next call. A retried create reuses the deterministic asset name, so a
+crash does not mint a second Knowledge Asset. The SDK and daemon never report a
+UAL unless a live node returned one.
 
 The node's signing key performs the finalize attestation in v1.0. Client-side
 EIP-712 signing is v1.1.
@@ -110,13 +115,17 @@ Dedicated async status and result lookup.
 const job = await mem.getJob(pub.jobId);
 // -> {
 //      jobId, memoryId, operation, contextGraphId,
-//      stage: "queued",
-//      status: "blocked",
-//      ual: null,
-//      errorCode: "node_unavailable",
-//      errorMessage, retryable: true, attempts, updatedAt
+//      stage: "completed",
+//      status: "succeeded",
+//      ual: "did:dkg:base:84532/0x.../41",
+//      errorCode: null,
+//      errorMessage: null, retryable: false, attempts: 1, updatedAt
 //    }
 ```
+
+A job can also be `blocked` with `stage: "queued"` and a structured
+`node_unavailable` / `funding_required` error. On success, the local memory's
+visibility becomes `shared` or `published`; a share job has `ual: null`.
 
 Stages: `queued | create | write | finalize | share | publish | published | completed`.
 Statuses: `queued | running | polling | blocked | succeeded | failed`.
@@ -159,5 +168,7 @@ Setup, token discovery and error shapes are in [MCP.md](MCP.md).
   request returns the same job with `deduplicated: true`.
 - A local edit after enqueue cannot mutate an in-flight publish.
 - A blocked job is not a success and carries no UAL.
+- A successful publish records only the node-returned UAL; a duplicate publish
+  on retry is resolved from node history, not by minting again.
 - Visibility is a tier marker, not an access-control system.
 - The SDK is HTTP-only: no native addons, no SQLite access, no wallet keys.

@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "phase": 3,
+  "check": "outbox_live_publish",
+  "run_at": "2026-12-01T10:00:53.418Z",
+  "node": {
+    "version": "10.1.3",
+    "commit_short": "4e3c028a",
+    "network": "base:84532",
+    "endpoint": "http://127.0.0.1:9200"
+  },
+  "context_graph": {
+    "id": "membridge-conformance",
+    "access_policy": "private",
+    "on_chain_id": "1288"
+  },
+  "memory": {
+    "id": "mb_01M8RGRGX2Z9WK0G0CBTAC51VR",
+    "namespace": "phase3-live",
+    "type": "regression",
+    "visibility_before": "local",
+    "visibility_after": "published",
+    "content_hash": "sha256:a7bbbb04db48aa240a5386dbc0cd5c88bea5f036a5fbe9199ead813a390913b6"
+  },
+  "job": {
+    "id": "job_01M8RGRPNPAGDWYFEGRHRE8PX1",
+    "operation": "publish",
+    "status": "succeeded",
+    "stage": "completed",
+    "attempts": 1,
+    "ual": "did:dkg:base:84532/0x3af6b30b0e08b73ad605ff2842ce60ea673274b4/41"
+  },
+  "assertions": {
+    "assets_created": 1,
+    "assets_published": 1,
+    "daemon_was_started_with_worker": true,
+    "worker_interval_ms": 500,
+    "expected_access_policy_checked": "private",
+    "gate_0_1_attempt_publish_rerun": false
+  }
+}

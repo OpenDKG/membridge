@@ -53,8 +53,11 @@ Tool payloads use the same JSON shapes as the HTTP contract in
 - Without a usable node, `memory_share` and `memory_publish` return
   `status: "blocked"` with `node_unavailable` or `funding_required`.
 - A blocked job has `ual: null`. The adapter never invents a UAL.
-- A funded node only queues the job in this slice; the publish worker is not
-  implemented yet.
+- With a funded node, the daemon's outbox worker executes the verified
+  create → write → finalize → share → publish sequence. `memory_job` reports
+  `succeeded` with the node UAL, or a structured failure.
+- `expectedAccessPolicy` is checked before enqueue; a mismatch is a structured
+  tool error and creates no job.
 
 ## Errors
 

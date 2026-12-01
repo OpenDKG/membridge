@@ -11,7 +11,8 @@ verified, so both Phase 0 gates are green.
 - Phase 0, Gate 0.1 is **PASS** — UAL `.../40`, duplicate publish rejected.
 - Phase 0, Gate 0.2 is **PASS**.
 - v1.0 local-first implementation may proceed on `main`.
-- Phase 1 is in progress: store, daemon, SDK, export and MCP slices landed.
+- Phase 1 is in progress: store, daemon, outbox worker, SDK, export and MCP
+  slices landed. A live publish through `membridged` succeeded with UAL `.../41`.
 - Issue `OpenDKG/membridge#5` is resolved and closed.
 - Repository: `D:\Websites\Software\DKG Edge Lite`, branch `main`.
 
@@ -75,21 +76,20 @@ Landed in Phase 1 so far:
 
 - encrypted store migrations, memories/FTS5, outbox and audit tables
 - DPAPI key bootstrap, RFC 8785 content hashes
-- loopback daemon with the five HTTP calls
-- durable share/publish intake with `node_unavailable` handling
+- loopback daemon with the five HTTP calls and raw boundary tests
+- durable outbox worker with step-level resume and duplicate prevention
+- `expectedAccessPolicy` pre-flight on enqueue and in the worker
 - offline JSON-LD / N-Quads export
-- real TypeScript SDK and five-tool MCP stdio adapter
+- real TypeScript SDK, five-tool MCP stdio adapter and worker tests
 
 Next priority order:
 
-1. **Harden the HTTP boundary** — current-user-only DACL for the token file,
-   exact Host/Origin tests, concurrent-client tests, cold-start budget.
-2. **Outbox state machine** — frozen JSON-LD payload, step-level resume,
-   no duplicate KA on kill/restart.
-3. **Signed baseline snapshots** — Phase 2 signing CLI, key rotation,
+1. **Signed baseline snapshots** — Phase 2 signing CLI, key rotation,
    anti-rollback, atomic apply.
-4. **Tests and packaging** — full local suite, Windows installer, release
-   pipeline, security docs.
+2. **Key recovery and transport** — `key export-recovery`, HTTPS node support.
+3. **Live crash test** — kill/restart mid-publish and audit for duplicate KAs.
+4. **Packaging** — full local suite, Windows installer, release pipeline,
+   security docs.
 
 Acceptance for the local-first slice:
 

@@ -1,8 +1,9 @@
-# Phase 1 report — local-first slice 1
+# Phase 1 report — local-first and live outbox slices
 
 **Date:** 2026-12-01
 **Scope:** encrypted production store, DPAPI key bootstrap, loopback HTTP daemon,
-durable share/publish intake, real TypeScript SDK, offline export, MCP adapter
+durable share/publish intake and worker, real TypeScript SDK, offline export,
+MCP adapter
 **Gate 0.1:** **PASS** — live VM publish returned UAL
 `did:dkg:base:84532/0x3af6b30b0e08b73ad605ff2842ce60ea673274b4/40` and txHash
 `0x238b57a4fdc742834f9db9254af2f94dec55561841ccb4b088f2a2b3c0cd69ae`;
@@ -24,8 +25,8 @@ implementation without a funded node.
   triggers keep it in sync. `search_text` contains the title, tags and
   flattened data values.
 - `memories` defaults to `visibility=local`; `remember` rejects any other
-  client-supplied tier. `shared` / `published` can only be set by a successful
-  future outbox worker.
+  client-supplied tier. `shared` / `published` are set only by a successful
+  outbox job.
 - Content hash is `sha256:<hex>` over RFC 8785 canonical JSON of
   `{data, namespace, tags, title, type}`. IDs, timestamps and visibility are
   excluded so the hash is stable across tier changes.
@@ -74,9 +75,10 @@ Routes:
 - With no node configured, the job is stored as `status=blocked`,
   `stage=queued`, `errorCode=node_unavailable`, `retryable=true`.
 - With an unfunded node, the probe reports `funding_required`. With a funded
-  node, the job is `queued`; it is **not** executed yet and no UAL is written.
-- A real `ual` is only ever populated from a future node response. This slice
-  cannot produce one.
+  node, the job is `queued` and the background worker executes the verified
+  create → write → finalize → share → publish sequence.
+- A real `ual` is only ever populated from a node response. There is no local
+  UAL construction path.
 
 ### 4. TypeScript SDK
 
@@ -113,6 +115,31 @@ Routes:
 
 Setup and tool schemas: [MCP.md](MCP.md).
 
+### 7. Outbox worker and live regression
+
+- One background worker drains one job at a time. Each remote step persists
+  `remote_stage` before the next call: `create → written → finalized → shared →
+  completed`.
+- `remote_asset_id` is persisted after create; a retried create reuses the
+  deterministic `membridge-<job suffix>` name, so a crash cannot create a second
+  Knowledge Asset.
+- Running jobs are requeued on daemon restart; blocked jobs stay durable with
+  `node_unavailable` / `funding_required` and retry with bounded backoff.
+- `expectedAccessPolicy` is checked before enqueue when the node is ready and
+  checked again by the worker. A mismatch fails with
+  `ACCESS_POLICY_MISMATCH` before any remote step.
+- A publish conflict on retry (`409 PUBLISH_NOT_FULL_SHARE`) triggers a node
+  history lookup; a UAL is recorded only when the node reports the asset as
+  published.
+- Live regression on 2026-12-01: `membridged` published memory
+  `mb_01M8RGRGX2Z9WK0G0CBTAC51VR` through its own worker with
+  UAL `did:dkg:base:84532/0x3af6b30b0e08b73ad605ff2842ce60ea673274b4/41`.
+  Job `job_01M8RGRPNPAGDWYFEGRHRE8PX1` reached `succeeded/completed` in one
+  attempt, and the local memory moved to `published`.
+  Evidence: [`docs/evidence/phase3-outbox-live.json`](evidence/phase3-outbox-live.json).
+- A write-failure integration test proves the retry resumes after `created`
+  without a second create; a share-only job completes with `ual: null`.
+
 ## Verification
 
 Run on Windows 11 MSVC on 2026-12-01:
@@ -121,37 +148,34 @@ Run on Windows 11 MSVC on 2026-12-01:
 |---|---|
 | `cargo fmt --all -- --check` | PASS |
 | `cargo clippy --workspace --all-targets -- -D warnings` | PASS |
-| `cargo test --workspace` | PASS — 41 tests, including raw HTTP boundary and 10 concurrent clients |
+| `cargo test --workspace` | PASS — 48 tests, including raw HTTP boundary, 10 concurrent clients and worker state-machine tests |
 | `cargo build --release --workspace` | PASS |
 | `npm --prefix sdks/ts run build` | PASS |
 | `npm --prefix sdks/ts run test:integration` | PASS — 20 checks |
 | `npm --prefix sdks/ts run test:mcp` | PASS — 10 checks |
+| `npm --prefix sdks/ts run test:worker` | PASS — 6 checks, including write-failure resume |
 
-The integration suite uses two small mock node servers only to exercise the
-daemon's readiness probe (`funding_required`, `queued`). They are labelled test
-fixtures and are not part of the separate live Gate 0.1 evidence, which used the
-real pinned node and Base Sepolia transactions.
+The integration suites use small mock node servers only to exercise readiness
+and worker state transitions (`funding_required`, `queued`, retry/resume). They
+are labelled test fixtures and are not part of the separate live Gate 0.1
+evidence, which used the real pinned node and Base Sepolia transactions. The
+live outbox regression above used the real node.
 
 ## Deliberately not done in this slice
 
-- **Outbox worker:** jobs are durable but no worker executes create → write →
-  finalize → share → publish yet.
-- **`expectedAccessPolicy` pre-flight:** the expectation is persisted, but CG
-  metadata is not fetched before enqueue. This lands with the worker.
+- **Kill/restart during a live publish:** requeue and stage-resume are unit and
+  mock tested, but the live kill/restart case is not yet exercised against Base
+  Sepolia.
 - **Baseline snapshots:** no snapshot tables or verifier yet; `find` reports
   `rulesStatus: "stale"` rather than claiming fresh rules.
-- **HTTPS node probing:** the readiness probe supports `http://` nodes only.
-  Remote HTTPS support belongs to the Phase 3 bridge.
+- **HTTPS node probing:** the bridge supports `http://` nodes only.
 - **Key export/recovery CLI.**
-- **membridge outbox worker:** the live route contract is verified, but the
-  daemon still queues jobs instead of executing create → write → finalize →
-  share → publish. That worker is the next Phase 3 item.
+- **Windows installer and signed release pipeline.**
 
 ## Next scheduled work
 
-1. Outbox worker with step-level state and crash-safe resume; keep
-   `node_unavailable` / `funding_required` durable. This needs the live gate
-   evidence before any publish step can be claimed correct.
-2. `expectedAccessPolicy` pre-flight and node metadata reads.
-3. Snapshot manifests/verifier.
-4. Re-run live conformance only when a funded node is available.
+1. Signed baseline snapshots: manifest signing, key registry, anti-rollback,
+   atomic apply and expiry tracking.
+2. Key export/recovery CLI and HTTPS node support.
+3. Live kill/restart mid-publish test and duplicate-KA audit.
+4. Windows packaging and release pipeline.
