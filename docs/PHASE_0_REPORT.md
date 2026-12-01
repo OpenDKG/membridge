@@ -12,8 +12,18 @@
 | 0.2 — Windows encrypted SQLite + FTS5 + DPAPI | **PASS** | Storage approach is viable with SQLite3MC on MSVC and no OpenSSL/Perl/NASM. |
 
 Per handoff v2.1, no Phase 1 production code may be merged until Gates 0.1 and
-0.2 pass. Gate 0.1 is not yet a PASS, so the repository stops at the Phase 0
-scaffold, conformance harness and storage spike.
+0.2 pass. Gate 0.1 is not yet a PASS. On 2026-12-01 the owner approved a
+**local-first v1.0** scope: Phase 1 may proceed without a funded node, while the
+live-publish claim stays OPEN. See
+[ADR 0001](adr/0001-local-first-v1.md).
+
+Local-first v1.0 means:
+
+- `remember`, `find`, baseline reads and export work with no node and no funds.
+- `share` / `publish` enqueue durably and return `node_unavailable` or
+  `funding_required`; they never claim success.
+- Gate 0.1 stays OPEN/PARTIAL and issue #5 stays open until a real UAL and
+  txHash are recorded from a funded node.
 
 ## Gate 0.1 result
 

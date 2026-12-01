@@ -9,13 +9,19 @@ an explicit `share` or `publish` request.
 
 ## Status
 
-Phase 0 — conformance and storage spikes. The v1.0 production surface is not
-implemented yet.
+Phase 0 storage spike is green; v1.0 local-first implementation is starting.
+The daemon will work without a funded DKG node: off-chain memory is the core,
+and live publish is an optional integration gate.
 
 | Gate | Status |
 |---|---|
-| 0.1 — live DKG V10.1.3 contract | PARTIAL: off-chain lifecycle passes; live publish blocked by the test node's funding/RPC state |
+| 0.1 — live DKG V10.1.3 contract | OPEN/PARTIAL: off-chain lifecycle passes; live publish blocked by the test node's funding/RPC state |
 | 0.2 — Windows encrypted SQLite/FTS5/DPAPI | PASS: 20/20 checks |
+
+The owner approved local-first v1.0 in
+[ADR 0001](docs/adr/0001-local-first-v1.md). `share`/`publish` queue and report
+`node_unavailable` / `funding_required` until a real node is configured; they
+never claim success without a UAL.
 
 See [docs/PHASE_0_REPORT.md](docs/PHASE_0_REPORT.md) for evidence and
 [docs/DKG_V10_COMPAT.md](docs/DKG_V10_COMPAT.md) for the exact node contract.
@@ -24,9 +30,10 @@ See [docs/PHASE_0_REPORT.md](docs/PHASE_0_REPORT.md) for evidence and
 
 - Windows 11 (MSVC) Rust daemon, `membridged`
 - Encrypted SQLite Working Memory (WAL + FTS5)
+- Fully offline `remember` / `find` / export path
 - Signed, read-only baseline snapshots with anti-rollback checks
 - Resumable outbox: `create -> write -> finalize -> share -> publish`
-- BYO OriginTrail DKG V10 full node, node-signed custody
+- Optional BYO OriginTrail DKG V10 node; live publish requires node funds
 - 5-call HTTP contract: `remember`, `find`, `share`, `publish`, `getJob`
 - 5-tool MCP `stdio` adapter and thin TypeScript SDK
 
