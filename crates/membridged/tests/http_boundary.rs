@@ -10,7 +10,7 @@ use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use membridge::daemon::{self, State};
 use membridge::db::Database;
@@ -27,11 +27,11 @@ struct TestDaemon {
 }
 
 fn temp_dir() -> PathBuf {
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_nanos())
-        .unwrap_or(0);
-    let dir = std::env::temp_dir().join(format!("membridge-http-{}-{stamp}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "membridge-http-{}-{}",
+        std::process::id(),
+        membridge::ids::ulid()
+    ));
     fs::create_dir_all(&dir).unwrap();
     dir
 }
