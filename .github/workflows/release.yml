@@ -1,0 +1,97 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version, for example 0.1.0"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    name: Windows x64 package
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@1.100.1
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: sdks/ts/package-lock.json
+
+      - name: Resolve version
+        shell: pwsh
+        run: |
+          if ('${{ github.ref_type }}' -eq 'tag') {
+              $version = '${{ github.ref_name }}'.TrimStart('v')
+          } elseif ('${{ inputs.version }}') {
+              $version = '${{ inputs.version }}'
+          } else {
+              $version = '0.0.0-dev'
+          }
+          "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Full local verification
+        run: powershell -ExecutionPolicy Bypass -File scripts/verify.ps1
+
+      - name: Prepare manifest signing key
+        shell: pwsh
+        env:
+          RELEASE_MANIFEST_KEY_BASE64: ${{ secrets.RELEASE_MANIFEST_KEY_BASE64 }}
+          RELEASE_MANIFEST_KEY_ID: ${{ secrets.RELEASE_MANIFEST_KEY_ID }}
+        run: |
+          if ($env:RELEASE_MANIFEST_KEY_BASE64) {
+              $path = Join-Path $env:RUNNER_TEMP 'release-manifest.pk8'
+              [IO.File]::WriteAllBytes($path, [Convert]::FromBase64String($env:RELEASE_MANIFEST_KEY_BASE64))
+              "MANIFEST_KEY=$path" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+              "RELEASE_MANIFEST_KEY_ID=$env:RELEASE_MANIFEST_KEY_ID" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          }
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $params = @{ Version = $env:VERSION; OutputDir = 'artifacts/release' }
+          if ($env:MANIFEST_KEY) {
+              $params.ManifestKey = $env:MANIFEST_KEY
+              $params.ManifestKeyId = $env:RELEASE_MANIFEST_KEY_ID
+          }
+          & ./scripts/package.ps1 @params
+
+      - name: Upload package
+        uses: actions/upload-artifact@v4
+        with:
+          name: membridge-${{ env.VERSION }}-win-x64
+          path: |
+            artifacts/release/*.zip
+            artifacts/release/membridge-*-win-x64/update-manifest.json
+            artifacts/release/membridge-*-win-x64/update-manifest.sig
+            artifacts/release/membridge-*-win-x64/SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Create GitHub release
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $files = Get-ChildItem artifacts/release -Recurse -File |
+              Where-Object { $_.Name -match '\.zip$|update-manifest\.json$|update-manifest\.sig$|SHA256SUMS\.txt$' } |
+              ForEach-Object { $_.FullName }
+          gh release create '${{ github.ref_name }}' @files `
+              --title "membridge $env:VERSION" `
+              --generate-notes

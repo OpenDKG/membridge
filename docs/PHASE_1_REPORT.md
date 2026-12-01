@@ -191,7 +191,9 @@ live outbox regression above used the real node.
 
 ## Deliberately not done in this slice
 
-- **Windows installer and signed release pipeline.**
+- **MSI/installer and Authenticode signing:** packaging and the release workflow
+  are implemented; installers and publisher certificates are release-operator
+  steps. See [RELEASE.md](RELEASE.md).
 - **Phase 2 snapshots:** implemented separately; see
   [PHASE_2_REPORT.md](PHASE_2_REPORT.md).
 

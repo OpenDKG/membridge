@@ -61,6 +61,7 @@ EIP-712 signing, publish relay, auto-updater.
 - [Phase 0 report](docs/PHASE_0_REPORT.md)
 - [Phase 1 report](docs/PHASE_1_REPORT.md)
 - [Phase 2 report](docs/PHASE_2_REPORT.md)
+- [Windows release and packaging](docs/RELEASE.md)
 - [Phase 0 verification plan](docs/PHASE_0_TEST_PLAN.md)
 
 ## Repository layout
@@ -119,6 +120,15 @@ npm --prefix sdks/ts run test:mcp
 npm --prefix sdks/ts run test:worker
 npm --prefix sdks/ts run test:snapshot
 ```
+
+Windows release package:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/package.ps1 -Version 0.1.0
+```
+
+The package includes `SHA256SUMS.txt` and `update-manifest.json`; pass
+`-ManifestKey` to sign the manifest. See [docs/RELEASE.md](docs/RELEASE.md).
 
 Full local verification, including the Gate 0.2 spike:
 
