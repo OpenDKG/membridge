@@ -47,6 +47,18 @@ enum Command {
     Eip712Sign(Eip712SignArgs),
     /// Recover and verify an EIP-712 signer address.
     Eip712Verify(Eip712VerifyArgs),
+    /// Print an EIP-712 digest, optionally requiring an expected value.
+    Eip712Digest(Eip712DigestArgs),
+}
+
+#[derive(Debug, Args)]
+struct Eip712DigestArgs {
+    /// EIP-712 typed-data JSON.
+    #[arg(long)]
+    typed_data: PathBuf,
+    /// Optional expected 0x digest; exit non-zero on mismatch.
+    #[arg(long)]
+    expect: Option<String>,
 }
 
 #[derive(Debug, Args)]
@@ -223,7 +235,24 @@ fn run() -> Result<()> {
         Command::Eip712Keygen(args) => eip712_keygen(&args),
         Command::Eip712Sign(args) => eip712_sign(&args),
         Command::Eip712Verify(args) => eip712_verify(&args),
+        Command::Eip712Digest(args) => eip712_digest(&args),
     }
+}
+
+fn eip712_digest(args: &Eip712DigestArgs) -> Result<()> {
+    let typed_data: Value = serde_json::from_slice(
+        &fs::read(&args.typed_data)
+            .with_context(|| format!("read {}", args.typed_data.display()))?,
+    )
+    .context("parse typed data")?;
+    let digest = eip712::digest_hex(&typed_data)?;
+    println!("digest: {digest}");
+    if let Some(expected) = &args.expect
+        && !digest.eq_ignore_ascii_case(expected.trim())
+    {
+        bail!("digest {digest} does not match expected {expected}");
+    }
+    Ok(())
 }
 
 fn eip712_keygen(args: &Eip712KeygenArgs) -> Result<()> {
