@@ -1,15 +1,18 @@
-# Build a Windows release folder, SHA256SUMS and an unsigned update manifest.
+# Build a Windows release folder, SHA256SUMS and an update manifest.
 # Usage:
 #   powershell -ExecutionPolicy Bypass -File scripts/package.ps1 -Version 0.1.0
 #
-# The manifest is deliberately unsigned here. Sign it in the release pipeline
-# with the documented offline key; see docs/RELEASE.md.
+# Pass -ManifestKey to sign the manifest and -AuthenticodePfx to sign the
+# executables. See docs/RELEASE.md.
 
 param(
     [string]$Version = '0.0.0-dev',
     [string]$OutputDir = 'artifacts/release',
     [string]$ManifestKey = '',
-    [string]$ManifestKeyId = ''
+    [string]$ManifestKeyId = '',
+    [string]$AuthenticodePfx = '',
+    [string]$AuthenticodePassword = '',
+    [string]$TimestampUrl = 'http://timestamp.digicert.com'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -44,6 +47,30 @@ foreach ($binary in $binaries) {
         throw "missing release binary: $source"
     }
     Copy-Item $source (Join-Path $stage $binary)
+}
+
+if ($AuthenticodePfx) {
+    $signtool = (Get-Command signtool.exe -ErrorAction SilentlyContinue).Source
+    if (-not $signtool) {
+        $kits = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10/bin'
+        $signtool = Get-ChildItem $kits -Recurse -Filter signtool.exe -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match '\\x64\\' } |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1 -ExpandProperty FullName
+    }
+    if (-not $signtool) {
+        throw 'signtool.exe not found; install the Windows SDK'
+    }
+    foreach ($binary in $binaries) {
+        & $signtool sign /fd SHA256 /f $AuthenticodePfx /p $AuthenticodePassword `
+            /tr $TimestampUrl /td SHA256 (Join-Path $stage $binary)
+        if ($LASTEXITCODE -ne 0) {
+            throw "Authenticode signing failed for $binary"
+        }
+    }
+    Write-Host 'authenticode: signed'
+} else {
+    Write-Host 'authenticode: unsigned (pass -AuthenticodePfx for a release build)'
 }
 
 foreach ($file in @('README.md', 'LICENSE')) {

@@ -62,13 +62,34 @@ jobs:
               "RELEASE_MANIFEST_KEY_ID=$env:RELEASE_MANIFEST_KEY_ID" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           }
 
+      - name: Prepare Authenticode certificate
+        shell: pwsh
+        env:
+          WINDOWS_CERT_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+        run: |
+          if ($env:WINDOWS_CERT_PFX_BASE64) {
+              $path = Join-Path $env:RUNNER_TEMP 'authenticode.pfx'
+              [IO.File]::WriteAllBytes($path, [Convert]::FromBase64String($env:WINDOWS_CERT_PFX_BASE64))
+              "AUTHENTICODE_PFX=$path" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          }
+
       - name: Package
         shell: pwsh
+        env:
+          AUTHENTICODE_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+          WINDOWS_TIMESTAMP_URL: ${{ vars.WINDOWS_TIMESTAMP_URL }}
         run: |
           $params = @{ Version = $env:VERSION; OutputDir = 'artifacts/release' }
           if ($env:MANIFEST_KEY) {
               $params.ManifestKey = $env:MANIFEST_KEY
               $params.ManifestKeyId = $env:RELEASE_MANIFEST_KEY_ID
+          }
+          if ($env:AUTHENTICODE_PFX) {
+              $params.AuthenticodePfx = $env:AUTHENTICODE_PFX
+              $params.AuthenticodePassword = $env:AUTHENTICODE_PASSWORD
+              if ($env:WINDOWS_TIMESTAMP_URL) {
+                  $params.TimestampUrl = $env:WINDOWS_TIMESTAMP_URL
+              }
           }
           & ./scripts/package.ps1 @params
 
