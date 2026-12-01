@@ -146,6 +146,20 @@ Setup and tool schemas: [MCP.md](MCP.md).
 - A write-failure integration test proves the retry resumes after `created`
   without a second create; a share-only job completes with `ual: null`.
 
+## Phase 1 exit status
+
+The Phase 1 acceptance criteria are met:
+
+- release cold start to authenticated health: **190 ms** on repeat runs;
+- 10 concurrent clients read/write cleanly through WAL (raw HTTP test);
+- bad bearer token, bad `Host` and arbitrary browser `Origin` are rejected;
+- FTS5 operator fuzz tests pass;
+- explicit DPAPI key recovery export/restore round-trips;
+- a live publish through `membridged`'s own outbox worker succeeded with a real
+  node UAL, and a write failure resumed without a second asset.
+
+Phase 2 (signed baseline snapshots) has not started.
+
 ## Verification
 
 Run on Windows 11 MSVC on 2026-12-01:

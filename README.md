@@ -9,13 +9,14 @@ an explicit `share` or `publish` request.
 
 ## Status
 
-Phase 1 local-first slices are implemented: encrypted store migrations, DPAPI
-key bootstrap, RFC 8785 content hashes, `remember`/`find`, the loopback HTTP
+Phase 1 acceptance is green: encrypted store migrations, DPAPI key bootstrap
+and recovery, RFC 8785 content hashes, `remember`/`find`, the loopback HTTP
 daemon, the durable outbox worker, offline export, the real TypeScript SDK and
 the five-tool MCP stdio adapter. The daemon works without a funded DKG node;
 with a funded node, the worker executes the verified publish sequence and only
 reports the UAL returned by the node. A live publish through `membridged`
-succeeded on Base Sepolia with UAL `.../41`.
+succeeded on Base Sepolia with UAL `.../41`. Next milestone: signed baseline
+snapshots.
 
 | Gate | Status |
 |---|---|

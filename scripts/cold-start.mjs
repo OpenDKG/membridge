@@ -20,9 +20,9 @@ if (!fs.existsSync(binary)) {
 
 const maxMs = Number(process.argv[2] ?? 500);
 const keepData = process.env.MEMBRIDGE_COLD_KEEP === "1";
+const providedDir = process.env.MEMBRIDGE_COLD_DIR;
 const dataDir =
-  process.env.MEMBRIDGE_COLD_DIR ??
-  fs.mkdtempSync(path.join(os.tmpdir(), "membridge-cold-"));
+  providedDir ?? fs.mkdtempSync(path.join(os.tmpdir(), "membridge-cold-"));
 const started = process.hrtime.bigint();
 const child = spawn(
   binary,
@@ -88,7 +88,7 @@ console.log(`cold_start_ms=${elapsed} status=${status} max_ms=${maxMs}`);
 
 child.kill();
 await new Promise((resolve) => child.once("exit", resolve));
-if (!keepData) {
+if (!keepData && !providedDir) {
   for (let attempt = 0; attempt < 20; attempt += 1) {
     try {
       fs.rmSync(dataDir, { recursive: true, force: true });

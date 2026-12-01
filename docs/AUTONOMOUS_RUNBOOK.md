@@ -11,8 +11,10 @@ verified, so both Phase 0 gates are green.
 - Phase 0, Gate 0.1 is **PASS** — UAL `.../40`, duplicate publish rejected.
 - Phase 0, Gate 0.2 is **PASS**.
 - v1.0 local-first implementation may proceed on `main`.
-- Phase 1 is in progress: store, daemon, outbox worker, SDK, export and MCP
-  slices landed. A live publish through `membridged` succeeded with UAL `.../41`.
+- Phase 1 acceptance is green: store, daemon, outbox worker, SDK, export, MCP,
+  key recovery and cold-start budget. A live publish through `membridged`
+  succeeded with UAL `.../41`.
+- Phase 2 signed baseline snapshots is the next milestone.
 - Issue `OpenDKG/membridge#5` is resolved and closed.
 - Repository: `D:\Websites\Software\DKG Edge Lite`, branch `main`.
 
