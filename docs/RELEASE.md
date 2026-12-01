@@ -86,6 +86,9 @@ By default the script verifies the result with an administrative install
 pre-release suffixes are kept in the file name but dropped from the MSI
 `ProductVersion`.
 
+The Windows CI job builds and verifies the MSI on every push and uploads it as
+the `membridge-msi` artifact.
+
 ## Update manifest
 
 ```json
