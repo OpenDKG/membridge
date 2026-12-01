@@ -20,6 +20,7 @@ cargo run --release --bin gate02 -- --work-dir artifacts/gate02
 
 Write-Host '== conformance runner syntax =='
 node --check tests/conformance/run.mjs
+node --check scripts/cold-start.mjs
 
 Write-Host '== TypeScript SDK =='
 Push-Location sdks/ts

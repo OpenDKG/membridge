@@ -35,6 +35,15 @@ pub enum KeyError {
 
     #[error("session token contains invalid characters")]
     InvalidToken,
+
+    #[error("recovery file already exists: {0:?}")]
+    RecoveryExists(PathBuf),
+
+    #[error("recovery file is not a valid membridge recovery artifact")]
+    InvalidRecovery,
+
+    #[error("database key already exists: {0:?}")]
+    KeyExists(PathBuf),
 }
 
 /// Resolved paths under the membridge data directory.
@@ -163,6 +172,48 @@ pub fn read_token(path: &Path) -> Result<Zeroizing<String>, KeyError> {
     Ok(Zeroizing::new(line.to_owned()))
 }
 
+/// Export the database key as an explicit recovery artifact.
+///
+/// The file contains the raw key and is therefore as sensitive as the database.
+/// It is written once, with a current-user-only DACL, and is never printed.
+pub fn export_recovery(paths: &Paths, out: &Path) -> Result<(), KeyError> {
+    if out.exists() {
+        return Err(KeyError::RecoveryExists(out.to_path_buf()));
+    }
+    let key = load_or_create_key(paths)?;
+    let body = format!("membridge-recovery-v1\n{}\n", hex::encode(key.as_slice()));
+    write_private_file_new(out, body.as_bytes())
+}
+
+/// Read a recovery artifact and re-wrap the key with DPAPI.
+pub fn restore_recovery(paths: &Paths, recovery_file: &Path, force: bool) -> Result<(), KeyError> {
+    if paths.key_path.exists() && !force {
+        return Err(KeyError::KeyExists(paths.key_path.clone()));
+    }
+    let key = read_recovery_file(recovery_file)?;
+    let wrapped = dpapi::protect(key.as_slice())?;
+    write_private_file(&paths.key_path, &wrapped)?;
+    Ok(())
+}
+
+/// Read a recovery artifact into zeroizing memory.
+pub fn read_recovery_file(path: &Path) -> Result<Zeroizing<Vec<u8>>, KeyError> {
+    let contents = fs::read_to_string(path)?;
+    let mut lines = contents.lines().map(str::trim);
+    if lines.next() != Some("membridge-recovery-v1") {
+        return Err(KeyError::InvalidRecovery);
+    }
+    let hex_key = lines.next().ok_or(KeyError::InvalidRecovery)?;
+    if hex_key.len() != 64 || !hex_key.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(KeyError::InvalidRecovery);
+    }
+    let bytes = hex::decode(hex_key).map_err(|_| KeyError::InvalidRecovery)?;
+    if bytes.len() != 32 {
+        return Err(KeyError::InvalidRecovery);
+    }
+    Ok(Zeroizing::new(bytes))
+}
+
 /// Atomically replace a private file and apply the current-user DACL.
 fn write_private_file(path: &Path, bytes: &[u8]) -> Result<(), KeyError> {
     let temp = path.with_extension(format!("tmp-{}", ids::ulid()));
@@ -196,6 +247,30 @@ fn write_private_file(path: &Path, bytes: &[u8]) -> Result<(), KeyError> {
         let _ = fs::remove_file(&temp);
     }
     result
+}
+
+/// Create a new private file without overwriting an existing artifact.
+fn write_private_file_new(path: &Path, bytes: &[u8]) -> Result<(), KeyError> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path)?;
+    let result = (|| -> io::Result<()> {
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        drop(file);
+        restrict_to_current_user(path)?;
+        Ok(())
+    })();
+    if let Err(error) = result {
+        let _ = fs::remove_file(path);
+        return Err(KeyError::Io(error));
+    }
+    Ok(())
 }
 
 #[cfg(windows)]
@@ -259,7 +334,10 @@ fn restrict_to_current_user(_path: &Path) -> io::Result<()> {
 mod tests {
     use std::fs;
 
-    use super::{Paths, create_session_token, load_or_create_key, read_token};
+    use super::{
+        Paths, create_session_token, export_recovery, load_or_create_key, read_recovery_file,
+        read_token, restore_recovery,
+    };
     use crate::ids;
 
     fn temp_paths() -> Paths {
@@ -288,5 +366,32 @@ mod tests {
         assert_eq!(token.len(), 64);
         let read = read_token(&paths.token_path).unwrap();
         assert_eq!(token.as_str(), read.as_str());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn recovery_export_and_restore_round_trip() {
+        let paths = temp_paths();
+        let original = load_or_create_key(&paths).unwrap();
+        let recovery = paths.data_dir.join("recovery.key");
+        export_recovery(&paths, &recovery).unwrap();
+        assert!(recovery.exists());
+        assert!(export_recovery(&paths, &recovery).is_err());
+
+        fs::remove_file(&paths.key_path).unwrap();
+        restore_recovery(&paths, &recovery, false).unwrap();
+        let restored = load_or_create_key(&paths).unwrap();
+        assert_eq!(original.as_slice(), restored.as_slice());
+
+        assert!(restore_recovery(&paths, &recovery, false).is_err());
+        restore_recovery(&paths, &recovery, true).unwrap();
+    }
+
+    #[test]
+    fn rejects_malformed_recovery_file() {
+        let paths = temp_paths();
+        let recovery = paths.data_dir.join("bad.key");
+        fs::write(&recovery, "not-a-recovery-file\n").unwrap();
+        assert!(read_recovery_file(&recovery).is_err());
     }
 }

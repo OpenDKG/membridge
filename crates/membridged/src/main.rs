@@ -38,8 +38,38 @@ enum Command {
     Init(DataArgs),
     /// Show key and database locations without revealing key material.
     KeyStatus(DataArgs),
+    /// Export the database key to an explicit recovery file. Never prints the key.
+    KeyExportRecovery(KeyExportArgs),
+    /// Restore a lost DPAPI key from a recovery file.
+    KeyRestoreRecovery(KeyRestoreArgs),
     /// Export one local memory as JSON-LD or N-Quads. Never contacts a node.
     Export(ExportArgs),
+}
+
+#[derive(Debug, Args)]
+struct KeyExportArgs {
+    /// Data directory. Defaults to %LOCALAPPDATA%\membridge on Windows.
+    #[arg(long)]
+    data_dir: Option<PathBuf>,
+
+    /// Destination recovery file. Must not already exist.
+    #[arg(long)]
+    out: PathBuf,
+}
+
+#[derive(Debug, Args)]
+struct KeyRestoreArgs {
+    /// Data directory. Defaults to %LOCALAPPDATA%\membridge on Windows.
+    #[arg(long)]
+    data_dir: Option<PathBuf>,
+
+    /// Recovery file produced by key-export-recovery.
+    #[arg(long)]
+    from: PathBuf,
+
+    /// Replace an existing DPAPI key file. This can make an existing database unreadable.
+    #[arg(long)]
+    force: bool,
 }
 
 #[derive(Debug, Args)]
@@ -117,6 +147,8 @@ fn run() -> Result<()> {
         Command::Serve(args) => serve(args),
         Command::Init(args) => init(&args),
         Command::KeyStatus(args) => key_status(&args),
+        Command::KeyExportRecovery(args) => key_export_recovery(&args),
+        Command::KeyRestoreRecovery(args) => key_restore_recovery(&args),
         Command::Export(args) => export_memory(&args),
     }
 }
@@ -187,6 +219,22 @@ fn key_status(args: &DataArgs) -> Result<()> {
     println!("key file: {}", paths.key_path.display());
     println!("key present: {}", paths.key_path.exists());
     println!("database present: {}", paths.db_path.exists());
+    Ok(())
+}
+
+fn key_export_recovery(args: &KeyExportArgs) -> Result<()> {
+    let paths = Paths::resolve(args.data_dir.as_deref()).context("resolve data directory")?;
+    keystore::export_recovery(&paths, &args.out).context("export recovery key")?;
+    println!("recovery file: {}", args.out.display());
+    println!("warning: this file contains the database key; store it offline");
+    Ok(())
+}
+
+fn key_restore_recovery(args: &KeyRestoreArgs) -> Result<()> {
+    let paths = Paths::resolve(args.data_dir.as_deref()).context("resolve data directory")?;
+    keystore::restore_recovery(&paths, &args.from, args.force)
+        .context("restore DPAPI key from recovery file")?;
+    println!("key file: {}", paths.key_path.display());
     Ok(())
 }
 
