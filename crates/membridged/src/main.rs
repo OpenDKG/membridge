@@ -8,7 +8,7 @@ use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use membridge::bridge::HttpBridge;
 use membridge::daemon::{self, State};
@@ -47,6 +47,23 @@ enum Command {
     Export(ExportArgs),
     /// Verify, apply or inspect signed baseline snapshots.
     Snapshot(SnapshotArgs),
+    /// Check local key, store, token, snapshot and optional node readiness.
+    Doctor(DoctorArgs),
+}
+
+#[derive(Debug, Args)]
+struct DoctorArgs {
+    /// Data directory. Defaults to %LOCALAPPDATA%\membridge on Windows.
+    #[arg(long)]
+    data_dir: Option<PathBuf>,
+
+    /// Optional DKG node URL to probe.
+    #[arg(long)]
+    node_url: Option<String>,
+
+    /// Optional node token file for the readiness probe.
+    #[arg(long)]
+    node_token_file: Option<PathBuf>,
 }
 
 #[derive(Debug, Args)]
@@ -196,7 +213,102 @@ fn run() -> Result<()> {
         Command::KeyRestoreRecovery(args) => key_restore_recovery(&args),
         Command::Export(args) => export_memory(&args),
         Command::Snapshot(args) => snapshot(&args),
+        Command::Doctor(args) => doctor(&args),
     }
+}
+
+fn doctor(args: &DoctorArgs) -> Result<()> {
+    let mut checks: Vec<serde_json::Value> = Vec::new();
+    let mut failed = false;
+    let mut push = |name: &str, status: &str, detail: String| {
+        if status == "fail" {
+            failed = true;
+        }
+        checks.push(json!({"name": name, "status": status, "detail": detail}));
+    };
+
+    let paths = Paths::resolve(args.data_dir.as_deref()).context("resolve data directory")?;
+    push("data_dir", "pass", paths.data_dir.display().to_string());
+    let key = match keystore::load_or_create_key(&paths) {
+        Ok(key) => {
+            push(
+                "key",
+                "pass",
+                format!("present at {}", paths.active_key_path().display()),
+            );
+            key
+        }
+        Err(error) => {
+            push("key", "fail", error.to_string());
+            let report = json!({"ok": false, "checks": checks});
+            println!("{}", serde_json::to_string_pretty(&report)?);
+            bail!("doctor found failing checks");
+        }
+    };
+    let database = Database::open(&paths.db_path, &key).context("open encrypted store")?;
+    let schema = database.schema_version().context("read schema version")?;
+    push("store", "pass", format!("schema version {schema}"));
+    push(
+        "token_file",
+        if paths.token_path.exists() {
+            "pass"
+        } else {
+            "warn"
+        },
+        if paths.token_path.exists() {
+            format!("present at {}", paths.token_path.display())
+        } else {
+            "not created until the daemon starts".to_owned()
+        },
+    );
+    match database.active_snapshot().context("read active snapshot")? {
+        Some(snapshot) => push(
+            "snapshot",
+            "pass",
+            format!(
+                "version {} ({:?}), rulesStatus={}",
+                snapshot.version, snapshot.kind, snapshot.rules_status
+            ),
+        ),
+        None => push(
+            "snapshot",
+            "warn",
+            "no active snapshot; rulesStatus=stale".to_owned(),
+        ),
+    }
+    if let Some(url) = &args.node_url {
+        let config = NodeConfig::new(Some(url.clone()), args.node_token_file.clone());
+        match membridge::node::check(&config) {
+            membridge::node::Readiness::Ready => push(
+                "node",
+                "pass",
+                "configured node is funded and reachable".to_owned(),
+            ),
+            membridge::node::Readiness::Unavailable { code, message } => {
+                push("node", "warn", format!("{code}: {message}"))
+            }
+            membridge::node::Readiness::FundingRequired { message } => {
+                push("node", "warn", format!("funding_required: {message}"))
+            }
+        }
+    } else {
+        push(
+            "node",
+            "warn",
+            "no node URL supplied; local-only mode".to_owned(),
+        );
+    }
+
+    let report = json!({
+        "ok": !failed,
+        "schemaVersion": schema,
+        "checks": checks,
+    });
+    println!("{}", serde_json::to_string_pretty(&report)?);
+    if failed {
+        bail!("doctor found failing checks");
+    }
+    Ok(())
 }
 
 fn serve(args: ServeArgs) -> Result<()> {

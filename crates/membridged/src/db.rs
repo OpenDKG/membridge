@@ -1080,6 +1080,14 @@ impl Database {
         Ok(())
     }
 
+    /// Current applied schema version.
+    pub fn schema_version(&self) -> Result<i64, DbError> {
+        Ok(self.store.query_i64(
+            "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
+            &[],
+        )?)
+    }
+
     /// Freshness of the active verified rule set.
     pub fn rules_status(&self) -> Result<&'static str, DbError> {
         let rows = self.store.query_rows(

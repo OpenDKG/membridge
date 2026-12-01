@@ -432,6 +432,18 @@ async function exportFlow() {
   }
 
   try {
+    const doctor = JSON.parse(
+      await runCli(["doctor", "--data-dir", daemon.dataDir]),
+    );
+    assert.equal(doctor.ok, true);
+    assert.equal(doctor.schemaVersion, 3);
+    assert.ok(
+      doctor.checks.some(
+        (check) => check.name === "key" && check.status === "pass",
+      ),
+    );
+    pass("doctor reports a healthy local store");
+
     const nquads = await runCli([
       "export",
       "--data-dir",

@@ -116,10 +116,11 @@ target\release\membridged.exe key-export-recovery --out D:\offline\membridge-rec
 target\release\membridged.exe key-restore-recovery --from D:\offline\membridge-recovery.key
 ```
 
-Measure release startup to authenticated health:
+Measure release startup to authenticated health and check local readiness:
 
 ```powershell
 node scripts/cold-start.mjs 500
+target\release\membridged.exe doctor --data-dir "$env:LOCALAPPDATA\membridge"
 ```
 
 ## Build
