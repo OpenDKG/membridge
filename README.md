@@ -24,10 +24,10 @@ freshness, atomic apply, an offline `/v1/snapshots/active` read path and
 `find({includeSnapshots: true})` merge of read-only `source: "snapshot"` records.
 
 A dependency-free Python SDK is available under
-[`sdks/py`](sdks/py/README.md). Signed delta snapshots, a generic client-side
-EIP-712 signing primitive, and a Linux Argon2id passphrase key fallback are
-implemented. DKG V10 RDF/Merkle parity and Secret Service keyring support remain
-v1.1 work.
+[`sdks/py`](sdks/py/README.md). Signed delta snapshots, a Linux Argon2id
+passphrase key fallback, and client-side EIP-712 signing with verified V10
+`AuthorAttestation` typed-data parity are implemented. V10 RDF/Merkle root
+generation and Secret Service keyring support remain v1.1 work.
 
 | Gate | Status |
 |---|---|

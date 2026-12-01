@@ -18,6 +18,10 @@ membridge-sign eip712-verify `
   --address 0x... `
   --typed-data typed-data.json `
   --signature typed-data.sig
+
+membridge-sign eip712-digest `
+  --typed-data typed-data.json `
+  --expect 0x...
 ```
 
 - The private key file contains 64 hex characters and is written once with the
@@ -63,11 +67,22 @@ from the `domain` object.
 ## DKG parity status
 
 The signer is tested against the EIP-712 Mail vector and sign/recover
-round-trips. It does **not** implement V10 RDF canonicalization or Merkle
-parity. Before using a client signature for a DKG publish:
+round-trips. The V10 `AuthorAttestation` typed data is now verified against a
+real finalize response on DKG 10.1.3:
 
-1. verify the node-produced `eip712Digest` against this signer's digest;
-2. verify the node's `AuthorAttestation` type/domain schema;
-3. confirm the assertion Merkle construction is identical.
+```text
+domain:  KnowledgeAssetsLifecycle / 3.0.0 / chain 84532 / KAV10 address
+struct:  AuthorAttestation(bytes32 merkleRoot, address authorAddress,
+                           uint8 schemeVersion, uint256 reservedKaId)
+```
 
-Until that spike is done, node-signed publish remains the v1.0 path.
+`eip712Digest` from the node matched the local digest exactly. The check is
+reproducible with `scripts/eip712-parity.mjs`; it creates a draft, finalizes it,
+compares the digest and discards the draft without sharing or publishing.
+Evidence: [`docs/evidence/v10-eip712-parity.json`](evidence/v10-eip712-parity.json).
+
+Still node-side: V10 RDF canonicalization and the assertion Merkle root. A
+self-sovereign client must reproduce `merkleRoot` from the same quads before it
+can sign without a node-produced seal. Until that parity work lands, the
+supported client mode is: let the node finalize, verify its digest, then sign
+the attested typed data if needed.
