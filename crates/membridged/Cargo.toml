@@ -26,6 +26,7 @@ clap.workspace = true
 hex.workspace = true
 membridge-sqlite3mc-sys.workspace = true
 rand.workspace = true
+ryu.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -35,5 +36,7 @@ zeroize.workspace = true
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
+  "Win32_Security",
+  "Win32_Security_Authorization",
   "Win32_Security_Cryptography",
 ] }

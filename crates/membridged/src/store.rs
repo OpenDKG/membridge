@@ -188,6 +188,27 @@ impl Store {
         Ok(changes)
     }
 
+    /// Run `BEGIN IMMEDIATE`, the closure, then `COMMIT`; roll back on error.
+    ///
+    /// The store is serialized behind the daemon's mutex, so a closure that
+    /// calls other `Store` methods is the only writer in the transaction.
+    pub fn transaction<T>(
+        &self,
+        body: impl FnOnce(&Self) -> Result<T, StoreError>,
+    ) -> Result<T, StoreError> {
+        self.exec_batch("BEGIN IMMEDIATE")?;
+        match body(self) {
+            Ok(value) => {
+                self.exec_batch("COMMIT")?;
+                Ok(value)
+            }
+            Err(error) => {
+                let _ = self.exec_batch("ROLLBACK");
+                Err(error)
+            }
+        }
+    }
+
     /// Run a parameterized query and materialize every row.
     pub fn query_rows(
         &self,

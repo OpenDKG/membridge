@@ -1,11 +1,17 @@
 //! membridge library surface.
 //!
-//! Phase 0 only ships the storage and escaping spikes. The HTTP daemon, outbox
-//! and snapshot verifier land after the Phase 0 exit gates are signed off.
+//! Phase 1 local-first storage slice: encrypted production store, DPAPI key
+//! bootstrap and RFC 8785 content hashes.
 
+pub mod db;
 pub mod dpapi;
 pub mod fts;
+pub mod ids;
+pub mod jcs;
+pub mod keystore;
+pub mod migrations;
 pub mod store;
+pub mod time;
 
 /// Project version from Cargo metadata.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

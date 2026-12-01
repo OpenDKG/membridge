@@ -1,0 +1,292 @@
+//! Local key material: DPAPI-wrapped database key and per-session token.
+//!
+//! Neither the database key nor the bearer token is ever printed. Both files
+//! are written with a current-user-only DACL on Windows. The data directory is
+//! the only place the daemon keeps local state.
+
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+
+use rand::RngCore;
+use thiserror::Error;
+use zeroize::Zeroizing;
+
+use crate::dpapi::{self, DpapiError};
+use crate::ids;
+
+/// Errors from key and token bootstrap.
+#[derive(Debug, Error)]
+pub enum KeyError {
+    #[error("io error: {0}")]
+    Io(#[from] io::Error),
+
+    #[error(transparent)]
+    Dpapi(#[from] DpapiError),
+
+    #[error("no local application data directory is available")]
+    NoDataDirectory,
+
+    #[error("DPAPI key material has {0} bytes, expected 32")]
+    WrongKeyLength(usize),
+
+    #[error("session token file is empty")]
+    EmptyToken,
+
+    #[error("session token contains invalid characters")]
+    InvalidToken,
+}
+
+/// Resolved paths under the membridge data directory.
+#[derive(Debug, Clone)]
+pub struct Paths {
+    pub data_dir: PathBuf,
+    pub db_path: PathBuf,
+    pub key_path: PathBuf,
+    pub token_path: PathBuf,
+    pub session_path: PathBuf,
+}
+
+impl Paths {
+    /// Resolve an explicit data directory, or the per-user default.
+    pub fn resolve(data_dir: Option<&Path>) -> Result<Self, KeyError> {
+        let data_dir = match data_dir {
+            Some(path) => path.to_path_buf(),
+            None => default_data_dir()?,
+        };
+        fs::create_dir_all(&data_dir)?;
+
+        Ok(Self {
+            db_path: data_dir.join("membridge.db"),
+            key_path: data_dir.join("store.key.dpapi"),
+            token_path: data_dir.join("session.token"),
+            session_path: data_dir.join("session.json"),
+            data_dir,
+        })
+    }
+}
+
+/// `%LOCALAPPDATA%\membridge` on Windows, XDG data home elsewhere.
+fn default_data_dir() -> Result<PathBuf, KeyError> {
+    #[cfg(windows)]
+    {
+        let base = std::env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .or_else(|| {
+                std::env::var_os("USERPROFILE")
+                    .map(|profile| PathBuf::from(profile).join("AppData").join("Local"))
+            })
+            .ok_or(KeyError::NoDataDirectory)?;
+        Ok(base.join("membridge"))
+    }
+
+    #[cfg(not(windows))]
+    {
+        if let Some(base) = std::env::var_os("XDG_DATA_HOME") {
+            return Ok(PathBuf::from(base).join("membridge"));
+        }
+        let home = std::env::var_os("HOME").ok_or(KeyError::NoDataDirectory)?;
+        Ok(PathBuf::from(home)
+            .join(".local")
+            .join("share")
+            .join("membridge"))
+    }
+}
+
+/// Read the existing DPAPI-wrapped key, or create one on first start.
+pub fn load_or_create_key(paths: &Paths) -> Result<Zeroizing<Vec<u8>>, KeyError> {
+    if paths.key_path.exists() {
+        return read_key(&paths.key_path);
+    }
+
+    let mut generated = Zeroizing::new(vec![0_u8; 32]);
+    rand::rng().fill_bytes(generated.as_mut_slice());
+    let wrapped = dpapi::protect(&generated)?;
+
+    match OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&paths.key_path)
+    {
+        Ok(mut file) => {
+            if let Err(error) = file.write_all(&wrapped).and_then(|()| file.sync_all()) {
+                drop(file);
+                let _ = fs::remove_file(&paths.key_path);
+                return Err(KeyError::Io(error));
+            }
+            drop(file);
+            if let Err(error) = restrict_to_current_user(&paths.key_path) {
+                let _ = fs::remove_file(&paths.key_path);
+                return Err(KeyError::Io(error));
+            }
+            Ok(generated)
+        }
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => read_key(&paths.key_path),
+        Err(error) => Err(KeyError::Io(error)),
+    }
+}
+
+fn read_key(path: &Path) -> Result<Zeroizing<Vec<u8>>, KeyError> {
+    let wrapped = fs::read(path)?;
+    let key = dpapi::unprotect(&wrapped)?;
+    if key.len() != 32 {
+        return Err(KeyError::WrongKeyLength(key.len()));
+    }
+    Ok(key)
+}
+
+/// Create a fresh 256-bit bearer token and persist it for the current user.
+///
+/// The token itself is returned to the daemon in memory; only the file path is
+/// ever printed or logged.
+pub fn create_session_token(paths: &Paths) -> Result<Zeroizing<String>, KeyError> {
+    let mut bytes = Zeroizing::new(vec![0_u8; 32]);
+    rand::rng().fill_bytes(bytes.as_mut_slice());
+    let token = Zeroizing::new(hex::encode(bytes.as_slice()));
+    write_private_file(&paths.token_path, token.as_bytes())?;
+    Ok(token)
+}
+
+/// Read a token file, ignoring blank lines and comments.
+pub fn read_token(path: &Path) -> Result<Zeroizing<String>, KeyError> {
+    let contents = fs::read_to_string(path)?;
+    let line = contents
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty() && !line.starts_with('#'))
+        .ok_or(KeyError::EmptyToken)?;
+
+    if line.len() < 16 || !line.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(KeyError::InvalidToken);
+    }
+
+    Ok(Zeroizing::new(line.to_owned()))
+}
+
+/// Atomically replace a private file and apply the current-user DACL.
+fn write_private_file(path: &Path, bytes: &[u8]) -> Result<(), KeyError> {
+    let temp = path.with_extension(format!("tmp-{}", ids::ulid()));
+    let result = (|| -> Result<(), KeyError> {
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options.open(&temp)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        drop(file);
+        restrict_to_current_user(&temp)?;
+
+        match fs::rename(&temp, path) {
+            Ok(()) => Ok(()),
+            Err(_) if path.exists() => {
+                // Windows normally replaces on rename; fall back defensively.
+                fs::remove_file(path)?;
+                fs::rename(&temp, path)?;
+                Ok(())
+            }
+            Err(error) => Err(KeyError::Io(error)),
+        }
+    })();
+
+    if result.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    result
+}
+
+#[cfg(windows)]
+fn restrict_to_current_user(path: &Path) -> io::Result<()> {
+    use std::ffi::c_void;
+    use std::os::windows::ffi::OsStrExt;
+    use std::ptr;
+
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Authorization::{
+        ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+    };
+    use windows_sys::Win32::Security::{DACL_SECURITY_INFORMATION, SetFileSecurityW};
+
+    // Owner Rights (OW) resolves to the object's owner. System and
+    // Administrators retain their inherent ability to take ownership, but no
+    // other interactive account gets access through this DACL.
+    let sddl: Vec<u16> = "D:P(A;;FA;;;OW)\0".encode_utf16().collect();
+    let mut descriptor: *mut c_void = ptr::null_mut();
+    let ok = unsafe {
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            sddl.as_ptr(),
+            SDDL_REVISION_1,
+            &mut descriptor,
+            ptr::null_mut(),
+        )
+    };
+    if ok == 0 {
+        return Err(io::Error::last_os_error());
+    }
+
+    let wide_path: Vec<u16> = path
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let ok = unsafe { SetFileSecurityW(wide_path.as_ptr(), DACL_SECURITY_INFORMATION, descriptor) };
+    let set_error = (ok == 0).then(io::Error::last_os_error);
+    unsafe {
+        LocalFree(descriptor);
+    }
+
+    match set_error {
+        Some(error) => Err(error),
+        None => Ok(()),
+    }
+}
+
+#[cfg(unix)]
+fn restrict_to_current_user(path: &Path) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o600))
+}
+
+#[cfg(not(any(windows, unix)))]
+fn restrict_to_current_user(_path: &Path) -> io::Result<()> {
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::{Paths, create_session_token, load_or_create_key, read_token};
+    use crate::ids;
+
+    fn temp_paths() -> Paths {
+        let dir = std::env::temp_dir().join(format!("membridge-keys-{}", ids::ulid()));
+        Paths::resolve(Some(&dir)).unwrap()
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn dpapi_key_is_stable_and_not_plaintext() {
+        let paths = temp_paths();
+        let first = load_or_create_key(&paths).unwrap();
+        let second = load_or_create_key(&paths).unwrap();
+        assert_eq!(first.as_slice(), second.as_slice());
+        assert_eq!(first.len(), 32);
+
+        let stored = fs::read(&paths.key_path).unwrap();
+        assert_ne!(stored.as_slice(), first.as_slice());
+        assert!(stored.len() > first.len());
+    }
+
+    #[test]
+    fn token_round_trip() {
+        let paths = temp_paths();
+        let token = create_session_token(&paths).unwrap();
+        assert_eq!(token.len(), 64);
+        let read = read_token(&paths.token_path).unwrap();
+        assert_eq!(token.as_str(), read.as_str());
+    }
+}
