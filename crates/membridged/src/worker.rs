@@ -174,11 +174,26 @@ impl Worker {
                                     )?;
                                     return Ok(());
                                 }
+                                _ if job.attempts < MAX_ATTEMPTS => {
+                                    self.lock()?.block_job(
+                                        &job.job_id,
+                                        &error.code,
+                                        &format!(
+                                            "publish conflict; waiting for node history: {}",
+                                            error.message
+                                        ),
+                                        15,
+                                    )?;
+                                    return Ok(());
+                                }
                                 _ => {
                                     self.lock()?.fail_job(
                                         &job.job_id,
-                                        &error.code,
-                                        &error.message,
+                                        "RETRY_EXHAUSTED",
+                                        &format!(
+                                            "{} after {} attempts: {}",
+                                            error.code, job.attempts, error.message
+                                        ),
                                     )?;
                                     return Ok(());
                                 }
@@ -595,9 +610,23 @@ mod tests {
         let db = setup(JobOperation::Publish);
         let bridge = std::sync::Arc::new(FakeBridge::new());
         bridge.state.lock().unwrap().publish_conflict = true;
-        let worker = Worker::new(std::sync::Arc::clone(&db), bridge);
+        bridge.state.lock().unwrap().history_ual = None;
+        let worker = Worker::new(std::sync::Arc::clone(&db), bridge.clone());
 
         let job_id = run(&worker);
+        let blocked = db.lock().unwrap().get_job(&job_id).unwrap().unwrap();
+        assert_eq!(blocked.status, crate::db::JobStatus::Blocked);
+        assert_eq!(
+            blocked.error_code.as_deref(),
+            Some("PUBLISH_NOT_FULL_SHARE")
+        );
+
+        bridge.state.lock().unwrap().history_ual = Some("did:dkg:base:84532/0xabc/7".to_owned());
+        db.lock()
+            .unwrap()
+            .block_job(&job_id, "TEST_RETRY", "retry now", 0)
+            .unwrap();
+        run(&worker);
         let job = db.lock().unwrap().get_job(&job_id).unwrap().unwrap();
         assert_eq!(job.status, crate::db::JobStatus::Succeeded);
         assert_eq!(job.ual.as_deref(), Some("did:dkg:base:84532/0xabc/7"));
