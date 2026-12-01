@@ -91,8 +91,8 @@ Landed in Phase 1 so far:
 
 Next priority order:
 
-1. **Axiom integration handoff and Authenticode/installer** — document the
-   daemon/SDK/MCP setup, sign releases, optionally add an MSI.
+1. **Authenticode/installer** — sign releases with a publisher certificate and
+   optionally add an MSI.
 2. **v1.1 deferrals** — Linux, Python SDK, delta snapshots, client-side signing.
 
 Acceptance for the local-first slice:

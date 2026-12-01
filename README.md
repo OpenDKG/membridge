@@ -62,6 +62,7 @@ EIP-712 signing, publish relay, auto-updater.
 - [Phase 1 report](docs/PHASE_1_REPORT.md)
 - [Phase 2 report](docs/PHASE_2_REPORT.md)
 - [Windows release and packaging](docs/RELEASE.md)
+- [Axiom integration handoff](docs/AXIOM_INTEGRATION.md)
 - [Phase 0 verification plan](docs/PHASE_0_TEST_PLAN.md)
 
 ## Repository layout
