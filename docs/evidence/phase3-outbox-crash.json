@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "phase": 3,
+  "check": "outbox_live_crash_resume",
+  "run_at": "2026-12-01T11:24:15.173Z",
+  "memory_id": "mb_01M8RNGSX09GJ3J0YE9BGFTNAB",
+  "job_id": "job_01M8RNGZEDS24VHXW9DJPVFY5D",
+  "asset_name": "membridge-01m8rngzeds24vhxw9djpvfy5d",
+  "killed_at_stage": "shared",
+  "final_status": "succeeded",
+  "final_stage": "completed",
+  "attempts": 4,
+  "ual": "did:dkg:base:84532/0x3af6b30b0e08b73ad605ff2842ce60ea673274b4/42",
+  "history_state": "published",
+  "history_ual": "did:dkg:base:84532/0x3af6b30b0e08b73ad605ff2842ce60ea673274b4/42",
+  "history_ka_number": "42",
+  "visibility_after": "published"
+}

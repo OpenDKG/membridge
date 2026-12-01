@@ -15,7 +15,9 @@ verified, so both Phase 0 gates are green.
   key recovery and cold-start budget. A live publish through `membridged`
   succeeded with UAL `.../41`.
 - Phase 2 core is implemented: signed gzip snapshots, pinned key registry,
-  anti-rollback, expiry freshness, atomic apply and `/v1/snapshots/active`.
+  key rotation/revocation, anti-rollback, expiry freshness, atomic apply and
+  `/v1/snapshots/active` plus merged `find`.
+- Live crash audit passed: kill at `shared`, restart, same asset/UAL `.../42`.
 - Issue `OpenDKG/membridge#5` is resolved and closed.
 - Repository: `D:\Websites\Software\DKG Edge Lite`, branch `main`.
 
@@ -87,9 +89,9 @@ Landed in Phase 1 so far:
 
 Next priority order:
 
-1. **Live crash test** — kill/restart mid-publish and audit for duplicate KAs.
-2. **Packaging** — full local suite, Windows installer, release pipeline,
+1. **Packaging** — full local suite, Windows installer, release pipeline,
    security docs.
+2. **v1.1 deferrals** — Linux, Python SDK, delta snapshots, client-side signing.
 
 Acceptance for the local-first slice:
 

@@ -145,6 +145,13 @@ Setup and tool schemas: [MCP.md](MCP.md).
   Evidence: [`docs/evidence/phase3-outbox-live.json`](evidence/phase3-outbox-live.json).
 - A write-failure integration test proves the retry resumes after `created`
   without a second create; a share-only job completes with `ual: null`.
+- Live crash audit on 2026-12-01: the daemon was killed while job
+  `job_01M8RNGZEDS24VHXW9DJPVFY5D` was in `shared`. After restart the same job
+  resumed, reached `succeeded/completed` after 4 attempts, and published memory
+  `mb_01M8RNGSX09GJ3J0YE9BGFTNAB` as UAL
+  `did:dkg:base:84532/0x3af6b30b0e08b73ad605ff2842ce60ea673274b4/42`.
+  Node history shows one asset (`kaNumber: 42`, `state: published`).
+  Evidence: [`docs/evidence/phase3-outbox-crash.json`](evidence/phase3-outbox-crash.json).
 
 ## Phase 1 exit status
 
@@ -184,16 +191,12 @@ live outbox regression above used the real node.
 
 ## Deliberately not done in this slice
 
-- **Kill/restart during a live publish:** requeue and stage-resume are unit and
-  mock tested, but the live kill/restart case is not yet exercised against Base
-  Sepolia.
-- **Baseline snapshots:** no snapshot tables or verifier yet; `find` reports
-  `rulesStatus: "stale"` rather than claiming fresh rules.
 - **Windows installer and signed release pipeline.**
+- **Phase 2 snapshots:** implemented separately; see
+  [PHASE_2_REPORT.md](PHASE_2_REPORT.md).
 
 ## Next scheduled work
 
 1. Signed baseline snapshots: manifest signing, key registry, anti-rollback,
    atomic apply and expiry tracking. (Implemented in Phase 2.)
-2. Live kill/restart mid-publish test and duplicate-KA audit.
-3. Windows packaging and release pipeline.
+2. Windows packaging and release pipeline.

@@ -92,8 +92,9 @@ conflict on retry is resolved from node history, never by minting again.
 
 - No DKG node: local operations keep working; share/publish queue and fail with
   a structured `node_unavailable` reason.
-- Node offline mid-publish: the outbox keeps the last remote handle and resumes
-  without creating a duplicate Knowledge Asset.
+- Node offline or daemon killed mid-publish: the outbox keeps the last remote
+  handle and resumes without creating a duplicate Knowledge Asset. Verified
+  live at UAL `.../42` after a kill at `shared`.
 - Stale snapshot: cached rules remain readable and report
   `rulesStatus: "stale"`.
 - Wrong database key: open fails closed; no partial plaintext writes.
