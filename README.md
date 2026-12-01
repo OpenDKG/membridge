@@ -23,6 +23,10 @@ with a pinned key registry, key rotation/revocation, anti-rollback, expiry
 freshness, atomic apply, an offline `/v1/snapshots/active` read path and
 `find({includeSnapshots: true})` merge of read-only `source: "snapshot"` records.
 
+A dependency-free Python SDK is available under
+[`sdks/py`](sdks/py/README.md). Linux, delta snapshots and client-side signing
+remain v1.1 work.
+
 | Gate | Status |
 |---|---|
 | 0.1 — live DKG V10.1.3 contract | PASS: off-chain lifecycle, live VM publish (`.../40`), duplicate publish rejection |
@@ -48,8 +52,8 @@ and [docs/DKG_V10_COMPAT.md](docs/DKG_V10_COMPAT.md) for the exact node contract
 - 5-call HTTP contract: `remember`, `find`, `share`, `publish`, `getJob`
 - 5-tool MCP `stdio` adapter and thin TypeScript SDK
 
-Deliberately deferred to v1.1: Linux, Python SDK, delta snapshots, client-side
-EIP-712 signing, publish relay, auto-updater.
+Deliberately deferred to v1.1: Linux, delta snapshots, client-side EIP-712
+signing, publish relay, auto-updater. The Python SDK v1.1 slice is implemented.
 
 ## Documentation
 
@@ -74,6 +78,7 @@ crates/
   membridge-sign/   snapshot signing CLI
 sdks/
   ts/               thin TypeScript client
+  py/               dependency-free Python client
 tests/
   conformance/      live-node conformance suite
 docs/               gates, compatibility, security and design notes
@@ -120,6 +125,15 @@ npm --prefix sdks/ts run test:integration
 npm --prefix sdks/ts run test:mcp
 npm --prefix sdks/ts run test:worker
 npm --prefix sdks/ts run test:snapshot
+```
+
+Python SDK tests:
+
+```powershell
+Push-Location sdks/py
+$env:PYTHONPATH = 'src'
+python -m unittest discover -s tests -v
+Pop-Location
 ```
 
 Windows release package:

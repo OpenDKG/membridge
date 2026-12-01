@@ -90,6 +90,12 @@ Copy-Item (Join-Path $root 'sdks/ts/dist') (Join-Path $sdkStage 'dist') -Recurse
 Copy-Item (Join-Path $root 'sdks/ts/package.json') $sdkStage
 Copy-Item (Join-Path $root 'sdks/ts/README.md') $sdkStage
 
+$pyStage = Join-Path $stage 'python-sdk'
+New-Item -ItemType Directory -Force -Path $pyStage | Out-Null
+Copy-Item (Join-Path $root 'sdks/py/src') (Join-Path $pyStage 'src') -Recurse
+Copy-Item (Join-Path $root 'sdks/py/pyproject.toml') $pyStage
+Copy-Item (Join-Path $root 'sdks/py/README.md') $pyStage
+
 $stageFull = (Resolve-Path $stage).Path
 $files = Get-ChildItem -Path $stage -Recurse -File | Sort-Object FullName
 $sumLines = foreach ($file in $files) {

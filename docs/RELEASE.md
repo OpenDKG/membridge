@@ -14,6 +14,7 @@ artifacts/release/membridge-<version>-win-x64/
   membridge-mcp.exe
   membridge-sign.exe
   sdk/ (compiled TS client)
+  python-sdk/ (source, pyproject.toml, README)
   docs/
   LICENSE
   README.md
@@ -113,6 +114,9 @@ the default DigiCert timestamp URL. Without the secrets, the release is
 explicitly unsigned and should be treated as a development artifact.
 
 ## Install from a package
+
+The package includes the Python SDK under `python-sdk/`; install it with
+`pip install .\python-sdk`.
 
 The zip is portable. For a current-user install:
 
