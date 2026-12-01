@@ -24,9 +24,10 @@ freshness, atomic apply, an offline `/v1/snapshots/active` read path and
 `find({includeSnapshots: true})` merge of read-only `source: "snapshot"` records.
 
 A dependency-free Python SDK is available under
-[`sdks/py`](sdks/py/README.md). Signed delta snapshots and a generic client-side
-EIP-712 signing primitive are implemented; DKG V10 RDF/Merkle parity and Linux
-remain v1.1 work.
+[`sdks/py`](sdks/py/README.md). Signed delta snapshots, a generic client-side
+EIP-712 signing primitive, and a Linux Argon2id passphrase key fallback are
+implemented. DKG V10 RDF/Merkle parity and Secret Service keyring support remain
+v1.1 work.
 
 | Gate | Status |
 |---|---|
@@ -53,9 +54,9 @@ and [docs/DKG_V10_COMPAT.md](docs/DKG_V10_COMPAT.md) for the exact node contract
 - 5-call HTTP contract: `remember`, `find`, `share`, `publish`, `getJob`
 - 5-tool MCP `stdio` adapter and thin TypeScript SDK
 
-Deliberately deferred to v1.1: Linux, client-side EIP-712 signing, publish relay,
-auto-updater. The Python SDK and signed delta snapshots v1.1 slices are
-implemented.
+Deliberately deferred to v1.1: Secret Service keyring, V10 RDF/Merkle parity for
+client signatures, publish relay, auto-updater. The Python SDK, signed delta
+snapshots and Linux passphrase fallback v1.1 slices are implemented.
 
 ## Documentation
 
@@ -70,6 +71,7 @@ implemented.
 - [Windows release and packaging](docs/RELEASE.md)
 - [Axiom integration handoff](docs/AXIOM_INTEGRATION.md)
 - [Client-side EIP-712 signing](docs/CLIENT_SIGNING.md)
+- [Linux build and passphrase key](docs/LINUX.md)
 - [Phase 0 verification plan](docs/PHASE_0_TEST_PLAN.md)
 
 ## Repository layout

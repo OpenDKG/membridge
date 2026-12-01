@@ -186,8 +186,9 @@ Phase 2 core (signed baseline snapshots) is implemented; see
 
 Post-Phase-1: the v1.1 Python SDK slice is implemented under `sdks/py` and
 included in the Windows package; signed delta snapshots are implemented with
-atomic upsert/delete application; and `membridge-sign` has a generic EIP-712
-secp256k1 signing primitive (V10 RDF/Merkle parity not claimed).
+atomic upsert/delete application; `membridge-sign` has a generic EIP-712
+secp256k1 signing primitive (V10 RDF/Merkle parity not claimed); and Linux uses
+an Argon2id passphrase key fallback with CI build/test coverage.
 
 ## Verification
 
