@@ -349,6 +349,16 @@ async function main() {
     assert.equal(merged.items[0].type, "rule");
     pass("find merges the delta-derived snapshot record as read-only");
 
+    const healthResponse = await fetch(`${daemon.baseUrl}/v1/health`, {
+      headers: { Authorization: `Bearer ${daemon.token}` },
+    });
+    assert.equal(healthResponse.status, 200);
+    const health = await healthResponse.json();
+    assert.equal(health.workerEnabled, false);
+    assert.equal(health.snapshots.activeVersion, 2);
+    assert.equal(health.snapshots.kind, "delta");
+    assert.equal(health.snapshots.rulesStatus, "fresh");
+
     const activeResponse = await fetch(`${daemon.baseUrl}/v1/snapshots/active`, {
       headers: { Authorization: `Bearer ${daemon.token}` },
     });

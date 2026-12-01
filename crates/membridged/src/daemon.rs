@@ -34,6 +34,7 @@ pub struct State {
     token: Zeroizing<String>,
     port: u16,
     node: NodeConfig,
+    worker_enabled: bool,
     started_at: String,
 }
 
@@ -43,12 +44,14 @@ impl State {
         token: Zeroizing<String>,
         port: u16,
         node: NodeConfig,
+        worker_enabled: bool,
     ) -> Self {
         Self {
             db,
             token,
             port,
             node,
+            worker_enabled,
             started_at: now_rfc3339(),
         }
     }
@@ -372,6 +375,18 @@ fn validate_request(request: &Request, state: &State) -> Result<(), HttpError> {
 
 fn route(state: &State, request: &Request) -> Result<HttpResponse, HttpError> {
     if request.path == "/v1/health" && request.method == "GET" {
+        let db = lock_db(state)?;
+        let snapshot = db.active_snapshot().map_err(map_db_error)?;
+        drop(db);
+        let snapshots = match snapshot {
+            Some(snapshot) => json!({
+                "activeVersion": snapshot.version,
+                "kind": snapshot.kind.as_str(),
+                "expiresAt": snapshot.expires_at,
+                "rulesStatus": snapshot.rules_status,
+            }),
+            None => json!({"rulesStatus": "stale"}),
+        };
         return Ok(HttpResponse::json(
             200,
             &json!({
@@ -379,6 +394,8 @@ fn route(state: &State, request: &Request) -> Result<HttpResponse, HttpError> {
                 "version": crate::VERSION,
                 "startedAt": state.started_at,
                 "nodeConfigured": state.node.url.is_some(),
+                "workerEnabled": state.worker_enabled,
+                "snapshots": snapshots,
             }),
         ));
     }

@@ -50,6 +50,7 @@ fn start_daemon() -> TestDaemon {
         Zeroizing::new(token.clone()),
         port,
         NodeConfig::default(),
+        false,
     ));
     thread::spawn(move || {
         let _ = daemon::serve(listener, state);

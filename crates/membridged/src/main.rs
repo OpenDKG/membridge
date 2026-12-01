@@ -220,7 +220,13 @@ fn serve(args: ServeArgs) -> Result<()> {
     let node = NodeConfig::new(args.node_url, args.node_token_file);
 
     write_session_file(&paths, port)?;
-    let state = Arc::new(State::new(Arc::clone(&database), token, port, node.clone()));
+    let state = Arc::new(State::new(
+        Arc::clone(&database),
+        token,
+        port,
+        node.clone(),
+        !args.no_worker,
+    ));
 
     if !args.no_worker {
         worker::spawn(
