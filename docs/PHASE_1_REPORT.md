@@ -161,8 +161,10 @@ Setup and tool schemas: [MCP.md](MCP.md).
   into a per-machine MSI with the WiX Toolset v3.
 - It writes `SHA256SUMS.txt` and `update-manifest.json`. `-ManifestKey` signs
   the manifest with the offline Ed25519 release key via
-  `membridge-sign sign-json`; `-AuthenticodePfx` signs every executable with
-  `signtool` before hashing and zipping.
+  `membridge-sign sign-json`; `-AuthenticodePfx` or `-AuthenticodeThumbprint`
+  signs every executable with `signtool` before hashing and zipping. The
+  thumbprint form reads a token/HSM certificate from the Windows store, which is
+  the only option for new publicly trusted code-signing certificates.
 - `.github/workflows/release.yml` runs the full local suite on `v*` tags or
   manual dispatch, uploads the zip/manifest/sums and creates a GitHub release.
   Optional secrets provide the manifest key and Authenticode PFX.
@@ -209,7 +211,8 @@ Run on Windows 11 MSVC on 2026-12-01:
 | `npm --prefix sdks/ts run test:mcp` | PASS — 10 checks |
 | `npm --prefix sdks/ts run test:worker` | PASS — 6 checks, including write-failure resume |
 | `node scripts/cold-start.mjs 500` | PASS — 190 ms release cold start to authenticated health on repeat runs (1,011 ms for the first execution after a fresh build while Windows scanned the new binary) |
-| `scripts/package.ps1` + `membridge-sign verify-json` | PASS — zip/SHA256SUMS/manifest produced; Ed25519 manifest signature verified |
+| `scripts/package.ps1` + `membridge-sign verify-json` | PASS - zip/SHA256SUMS/manifest produced; Ed25519 manifest signature verified |
+| `scripts/package.ps1 -AuthenticodeThumbprint` + `scripts/msi.ps1 -AuthenticodeThumbprint` | PASS - self-signed pipeline test; all three binaries and the MSI carry a signature (untrusted root expected) |
 | `scripts/install.ps1` | PASS - current-user install to a temp directory, no key/token copied |
 | `scripts/msi.ps1` | PASS - WiX 3.14 per-machine MSI; administrative install extracts `membridged.exe`, `membridge-mcp.exe` and `membridge-sign.exe` with hashes matching the staged package. The Windows CI job builds, verifies and uploads the MSI on every push |
 | `membridged doctor` | PASS — key/store/schema/token/snapshot/node checks on a fresh data dir |
@@ -226,10 +229,11 @@ live outbox regression above used the real node.
 
 ## Deliberately not done in this slice
 
-- **Publisher certificate:** Authenticode signing and the release workflow are
-  implemented, and the optional MSI is buildable with `scripts/msi.ps1`; the
-  actual OV/EV certificate remains a release-operator step. See
-  [RELEASE.md](RELEASE.md).
+- **Publisher certificate:** Authenticode signing (PFX or Windows-store
+  thumbprint) and the release workflow are implemented, and the optional MSI is
+  buildable with `scripts/msi.ps1`; the actual OV/EV certificate remains a
+  release-operator step. New publicly trusted certificates are token/HSM/cloud
+  only, so the thumbprint path is the release path. See [RELEASE.md](RELEASE.md).
 - **Phase 2 snapshots:** implemented separately; see
   [PHASE_2_REPORT.md](PHASE_2_REPORT.md).
 

@@ -12,6 +12,7 @@ param(
     [string]$ManifestKeyId = '',
     [string]$AuthenticodePfx = '',
     [string]$AuthenticodePassword = '',
+    [string]$AuthenticodeThumbprint = '',
     [string]$TimestampUrl = 'http://timestamp.digicert.com'
 )
 
@@ -49,7 +50,10 @@ foreach ($binary in $binaries) {
     Copy-Item $source (Join-Path $stage $binary)
 }
 
-if ($AuthenticodePfx) {
+if ($AuthenticodePfx -and $AuthenticodeThumbprint) {
+    throw 'Pass either -AuthenticodePfx or -AuthenticodeThumbprint, not both.'
+}
+if ($AuthenticodePfx -or $AuthenticodeThumbprint) {
     $signtool = (Get-Command signtool.exe -ErrorAction SilentlyContinue).Source
     if (-not $signtool) {
         $kits = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10/bin'
@@ -62,15 +66,20 @@ if ($AuthenticodePfx) {
         throw 'signtool.exe not found; install the Windows SDK'
     }
     foreach ($binary in $binaries) {
-        & $signtool sign /fd SHA256 /f $AuthenticodePfx /p $AuthenticodePassword `
-            /tr $TimestampUrl /td SHA256 (Join-Path $stage $binary)
+        if ($AuthenticodeThumbprint) {
+            & $signtool sign /fd SHA256 /sha1 $AuthenticodeThumbprint `
+                /tr $TimestampUrl /td SHA256 (Join-Path $stage $binary)
+        } else {
+            & $signtool sign /fd SHA256 /f $AuthenticodePfx /p $AuthenticodePassword `
+                /tr $TimestampUrl /td SHA256 (Join-Path $stage $binary)
+        }
         if ($LASTEXITCODE -ne 0) {
             throw "Authenticode signing failed for $binary"
         }
     }
     Write-Host 'authenticode: signed'
 } else {
-    Write-Host 'authenticode: unsigned (pass -AuthenticodePfx for a release build)'
+    Write-Host 'authenticode: unsigned (pass -AuthenticodePfx or -AuthenticodeThumbprint for a release build)'
 }
 
 foreach ($file in @('README.md', 'LICENSE')) {

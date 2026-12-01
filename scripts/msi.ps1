@@ -16,6 +16,7 @@ param(
     [string]$UpgradeCode = '7D3B0C1E-5A42-4E8B-9C7D-2F6A1B8E4D90',
     [string]$AuthenticodePfx = '',
     [string]$AuthenticodePassword = '',
+    [string]$AuthenticodeThumbprint = '',
     [string]$TimestampUrl = 'http://timestamp.digicert.com',
     [switch]$SkipVerify,
     [switch]$KeepWork
@@ -136,7 +137,10 @@ try {
         throw "output is not an MSI compound file: $header"
     }
 
-    if ($AuthenticodePfx) {
+    if ($AuthenticodePfx -and $AuthenticodeThumbprint) {
+        throw 'Pass either -AuthenticodePfx or -AuthenticodeThumbprint, not both.'
+    }
+    if ($AuthenticodePfx -or $AuthenticodeThumbprint) {
         $signtool = (Get-Command signtool.exe -ErrorAction SilentlyContinue).Source
         if (-not $signtool) {
             $kits = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10/bin'
@@ -148,14 +152,19 @@ try {
         if (-not $signtool) {
             throw 'signtool.exe not found; install the Windows SDK'
         }
-        & $signtool sign /fd SHA256 /f $AuthenticodePfx /p $AuthenticodePassword `
-            /tr $TimestampUrl /td SHA256 $msiPath
+        if ($AuthenticodeThumbprint) {
+            & $signtool sign /fd SHA256 /sha1 $AuthenticodeThumbprint `
+                /tr $TimestampUrl /td SHA256 $msiPath
+        } else {
+            & $signtool sign /fd SHA256 /f $AuthenticodePfx /p $AuthenticodePassword `
+                /tr $TimestampUrl /td SHA256 $msiPath
+        }
         if ($LASTEXITCODE -ne 0) {
             throw 'Authenticode signing failed for the MSI'
         }
         Write-Host 'authenticode: MSI signed'
     } else {
-        Write-Host 'authenticode: MSI unsigned (pass -AuthenticodePfx for a release build)'
+        Write-Host 'authenticode: MSI unsigned (pass -AuthenticodePfx or -AuthenticodeThumbprint for a release build)'
     }
 
     if (-not $SkipVerify) {
