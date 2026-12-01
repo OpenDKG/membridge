@@ -1,6 +1,7 @@
 //! Curator CLI for signing read-only baseline snapshots.
 
 mod eip712;
+mod v10_merkle;
 
 use std::fs;
 use std::io::Write;
@@ -49,6 +50,18 @@ enum Command {
     Eip712Verify(Eip712VerifyArgs),
     /// Print an EIP-712 digest, optionally requiring an expected value.
     Eip712Digest(Eip712DigestArgs),
+    /// Compute a V10 public triple/Merkle commitment.
+    V10Merkle(V10MerkleArgs),
+}
+
+#[derive(Debug, Args)]
+struct V10MerkleArgs {
+    /// JSON array of quads or `{ "quads": [...] }`.
+    #[arg(long)]
+    quads: PathBuf,
+    /// Optional expected 0x root; exit non-zero on mismatch.
+    #[arg(long)]
+    expect: Option<String>,
 }
 
 #[derive(Debug, Args)]
@@ -236,7 +249,36 @@ fn run() -> Result<()> {
         Command::Eip712Sign(args) => eip712_sign(&args),
         Command::Eip712Verify(args) => eip712_verify(&args),
         Command::Eip712Digest(args) => eip712_digest(&args),
+        Command::V10Merkle(args) => v10_merkle(&args),
     }
+}
+
+fn v10_merkle(args: &V10MerkleArgs) -> Result<()> {
+    let value: Value = serde_json::from_slice(
+        &fs::read(&args.quads).with_context(|| format!("read {}", args.quads.display()))?,
+    )
+    .context("parse quads JSON")?;
+    let quads_value = match value {
+        Value::Array(quads) => Value::Array(quads),
+        Value::Object(mut object) => object
+            .remove("quads")
+            .context("quads object must contain a quads array")?,
+        _ => bail!("quads must be a JSON array or an object with a quads array"),
+    };
+    let quads: Vec<v10_merkle::Quad> =
+        serde_json::from_value(quads_value).context("invalid quads")?;
+    let commitment = v10_merkle::commit(&quads)?;
+    println!("merkleRoot: {}", commitment.root);
+    println!("leafCount: {}", commitment.leaf_count);
+    if let Some(expected) = &args.expect
+        && !commitment.root.eq_ignore_ascii_case(expected.trim())
+    {
+        bail!(
+            "merkle root {} does not match expected {expected}",
+            commitment.root
+        );
+    }
+    Ok(())
 }
 
 fn eip712_digest(args: &Eip712DigestArgs) -> Result<()> {

@@ -103,6 +103,38 @@ if (finalized.status >= 300) {
 }
 
 const seal = finalized.json;
+const quads = [
+  {
+    subject: `urn:membridge:parity:${name}`,
+    predicate: "https://schema.org/name",
+    object: `"eip712 parity ${name}"`,
+  },
+];
+const quadsFile = path.join(os.tmpdir(), `membridge-quads-${Date.now()}.json`);
+fs.writeFileSync(quadsFile, JSON.stringify({ quads }, null, 2));
+const merkleResult = await new Promise((resolve, reject) => {
+  const child = spawn(
+    signBinary,
+    ["v10-merkle", "--quads", quadsFile, "--expect", seal.merkleRoot],
+    { stdio: ["ignore", "pipe", "pipe"], windowsHide: true },
+  );
+  let stdout = "";
+  let stderr = "";
+  child.stdout.setEncoding("utf8");
+  child.stderr.setEncoding("utf8");
+  child.stdout.on("data", (chunk) => {
+    stdout += chunk;
+  });
+  child.stderr.on("data", (chunk) => {
+    stderr += chunk;
+  });
+  child.once("exit", (code) => resolve({ code, stdout, stderr }));
+  child.once("error", reject);
+});
+const localMerkle =
+  (merkleResult.stdout.match(/merkleRoot: (0x[0-9a-fA-F]+)/) || [])[1] ?? null;
+const merkleMatch = merkleResult.code === 0 && localMerkle === seal.merkleRoot;
+
 const ualNumber = Number(seal.kaUal.split("/").pop());
 if (!Number.isSafeInteger(ualNumber)) {
   throw new Error(`bad kaUal ${seal.kaUal}`);
@@ -161,10 +193,13 @@ const match = result.code === 0 && localDigest === seal.eip712Digest;
 console.log(
   JSON.stringify(
     {
+      run_at: new Date().toISOString(),
       node: { version: "10.1.3", network: "base:84532" },
       context_graph: cg,
       draft_name: name,
       merkle_root: seal.merkleRoot,
+      local_merkle_root: localMerkle,
+      merkle_match: merkleMatch,
       kav10_address: seal.kav10Address,
       reserved_ka_id: reservedKaId.toString(),
       node_digest: seal.eip712Digest,
@@ -183,6 +218,7 @@ const discarded = await call(
 );
 console.log(`discard: HTTP ${discarded.status}`);
 fs.rmSync(temp, { force: true });
-if (!match) {
+fs.rmSync(quadsFile, { force: true });
+if (!match || !merkleMatch) {
   process.exitCode = 1;
 }
