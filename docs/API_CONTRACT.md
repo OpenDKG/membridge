@@ -144,6 +144,7 @@ Snapshots are verified and applied offline; no node is involved.
 membridge-sign keygen --key-id curator-2026-01 --out curator.pk8 --registry-out registry.json
 membridge-sign keygen --key-id curator-2026-02 --out curator-2.pk8 --registry registry.json
 membridge-sign sign --key curator.pk8 --key-id curator-2026-01 --version 1 --records rules.json --out rules.mbsnap
+membridge-sign sign --key curator.pk8 --key-id curator-2026-01 --version 2 --kind delta --base-version 1 --records delta.json --out delta.mbsnap
 membridge-sign registry --registry registry.json status
 membridge-sign registry --registry registry.json revoke --key-id curator-2026-01
 membridged snapshot verify --bundle rules.mbsnap --keys registry.json
@@ -151,6 +152,8 @@ membridged snapshot apply --bundle rules.mbsnap --keys registry.json
 membridged snapshot status
 ```
 
+A delta bundle uses `--kind delta --base-version <active>` and may mark a record
+with `{ "operation": "delete" }`; it is applied atomically to the active base.
 `GET /v1/snapshots/active` returns `{manifest, records, rulesStatus}` for the
 active verified bundle. It requires the same bearer token and Host checks as
 the five contract routes. A tampered, expired, unknown-key or rollback bundle

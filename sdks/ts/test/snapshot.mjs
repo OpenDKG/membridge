@@ -226,6 +226,113 @@ async function main() {
     assert.equal(status.rulesStatus, "fresh");
     pass("snapshot status reports the active fresh manifest");
 
+    const deltaRecords = path.join(work, "delta.json");
+    fs.writeFileSync(
+      deltaRecords,
+      JSON.stringify([
+        {
+          recordId: "rule-2",
+          type: "rule",
+          key: "BB-007",
+          data: { severity: "medium", title: "Network egress" },
+        },
+        {
+          recordId: "rule-1",
+          type: "rule",
+          key: "BB-042",
+          data: {},
+          operation: "delete",
+        },
+      ]),
+    );
+    const deltaFile = path.join(work, "rules-delta.mbsnap");
+    await run(signBinary, [
+      "sign",
+      "--key",
+      keyFile,
+      "--key-id",
+      "curator-test",
+      "--version",
+      "2",
+      "--kind",
+      "delta",
+      "--base-version",
+      "1",
+      "--records",
+      deltaRecords,
+      "--out",
+      deltaFile,
+    ]);
+    await run(daemonBinary, [
+      "snapshot",
+      "verify",
+      "--bundle",
+      deltaFile,
+      "--keys",
+      registryFile,
+    ]);
+    await run(daemonBinary, [
+      "snapshot",
+      "apply",
+      "--bundle",
+      deltaFile,
+      "--keys",
+      registryFile,
+      "--data-dir",
+      dataDir,
+    ]);
+    const deltaStatus = JSON.parse(
+      (
+        await run(daemonBinary, [
+          "snapshot",
+          "status",
+          "--data-dir",
+          dataDir,
+        ])
+      ).stdout,
+    );
+    assert.equal(deltaStatus.version, 2);
+    assert.equal(deltaStatus.recordCount, 1);
+    assert.equal(deltaStatus.kind, "delta");
+    assert.equal(deltaStatus.baseVersion, 1);
+    pass("a signed delta applies on the active base version");
+
+    const wrongBaseFile = path.join(work, "wrong-base.mbsnap");
+    await run(signBinary, [
+      "sign",
+      "--key",
+      keyFile,
+      "--key-id",
+      "curator-test",
+      "--version",
+      "3",
+      "--kind",
+      "delta",
+      "--base-version",
+      "1",
+      "--records",
+      deltaRecords,
+      "--out",
+      wrongBaseFile,
+    ]);
+    const wrongBase = await run(
+      daemonBinary,
+      [
+        "snapshot",
+        "apply",
+        "--bundle",
+        wrongBaseFile,
+        "--keys",
+        registryFile,
+        "--data-dir",
+        dataDir,
+      ],
+      { allowFailure: true },
+    );
+    assert.notEqual(wrongBase.code, 0);
+    assert.match(wrongBase.stderr, /base version|delta base/i);
+    pass("a delta with a stale base version is rejected");
+
     daemon = await startDaemon(dataDir);
     const client = createMembridgeClient({
       baseUrl: daemon.baseUrl,
@@ -235,21 +342,23 @@ async function main() {
     assert.equal(page.rulesStatus, "fresh");
 
     const merged = await client.find({ includeSnapshots: true, limit: 10 });
-    assert.equal(merged.total, 2);
-    assert.equal(merged.items.length, 2);
+    assert.equal(merged.total, 1);
+    assert.equal(merged.items.length, 1);
     assert.ok(merged.items.every((item) => item.source === "snapshot"));
     assert.equal(merged.items[0].namespace, "verified-baseline");
-    pass("find merges verified snapshot records as read-only items");
+    assert.equal(merged.items[0].type, "rule");
+    pass("find merges the delta-derived snapshot record as read-only");
 
     const activeResponse = await fetch(`${daemon.baseUrl}/v1/snapshots/active`, {
       headers: { Authorization: `Bearer ${daemon.token}` },
     });
     assert.equal(activeResponse.status, 200);
     const active = await activeResponse.json();
-    assert.equal(active.records.length, 2);
+    assert.equal(active.records.length, 1);
+    assert.equal(active.records[0].recordId, "rule-2");
     assert.equal(active.rulesStatus, "fresh");
-    assert.equal(active.manifest.version, 1);
-    pass("the daemon serves the active verified snapshot offline");
+    assert.equal(active.manifest.version, 2);
+    pass("the daemon serves the active delta snapshot offline");
 
     const tampered = path.join(work, "tampered.mbsnap");
     const bytes = fs.readFileSync(bundleFile);

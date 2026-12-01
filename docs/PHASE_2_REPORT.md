@@ -35,6 +35,10 @@ A `.mbsnap` bundle is gzip-compressed JSON:
   reads at most the cap plus one byte and fails closed.
 - Manifests use fixed-width UTC timestamps and require `expiresAt > issuedAt`.
 - Record IDs must be unique; record count must match the manifest.
+- Full bundles carry `kind: "full"` implicitly. Delta bundles add
+  `kind: "delta"` and `baseVersion`, and records may set
+  `operation: "delete"`; upserts are the default. A delta version must be
+  greater than its base and must apply to the active base version.
 
 ### Curator CLI
 
@@ -74,8 +78,10 @@ Verification rejects:
 - a version not newer than the highest applied version.
 
 `snapshot apply` inserts the manifest and records and activates them in one
-transaction. `snapshot status` reports the active manifest, bundle SHA-256 and
-`rulesStatus`.
+transaction. A delta copies the active records into the new snapshot, applies
+upserts/deletes and activates it atomically; a stale `baseVersion` is rejected.
+`snapshot status` reports the active manifest, kind, base version, actual record
+count, bundle SHA-256 and `rulesStatus`.
 
 ### Offline reads
 
@@ -103,20 +109,19 @@ Migration 2 adds:
 |---|---|
 | `cargo fmt --all -- --check` | PASS |
 | `cargo clippy --workspace --all-targets -- -D warnings` | PASS |
-| `cargo test --workspace` | PASS — 55 tests |
+| `cargo test --workspace` | PASS — 57 tests |
 | `cargo build --release --workspace` | PASS |
-| `npm --prefix sdks/ts run test:snapshot` | PASS — 12 checks |
+| `npm --prefix sdks/ts run test:snapshot` | PASS — 14 checks |
 
 Snapshot integration covers keygen, sign, verify, apply, status, merged
-`find` results, the live daemon `rulesStatus`, the active-records route, tamper
-rejection, expiry rejection, version rollback rejection, key append/rotation and
-revocation of old bundles.
+`find` results, full and delta bundles, stale-base rejection, the live daemon
+`rulesStatus`, the active-records route, tamper rejection, expiry rejection,
+version rollback rejection, key append/rotation and revocation of old bundles.
 
 ## Not done yet
-- Snapshot delta bundles (deferred to v1.1).
-- Live kill/restart publish audit.
+- Client-side EIP-712 signing and Linux packaging remain v1.1 work.
 
 ## Next
 
-1. Finish Phase 1/3 operational acceptance: live kill/restart publish audit.
-2. Windows packaging and release pipeline.
+1. Client-side EIP-712 signing and Linux packaging (v1.1).
+2. Authenticode certificate/MSI release-operator steps.

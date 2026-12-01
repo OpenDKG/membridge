@@ -24,8 +24,8 @@ freshness, atomic apply, an offline `/v1/snapshots/active` read path and
 `find({includeSnapshots: true})` merge of read-only `source: "snapshot"` records.
 
 A dependency-free Python SDK is available under
-[`sdks/py`](sdks/py/README.md). Linux, delta snapshots and client-side signing
-remain v1.1 work.
+[`sdks/py`](sdks/py/README.md). Signed delta snapshots are implemented. Linux and
+client-side signing remain v1.1 work.
 
 | Gate | Status |
 |---|---|
@@ -52,8 +52,9 @@ and [docs/DKG_V10_COMPAT.md](docs/DKG_V10_COMPAT.md) for the exact node contract
 - 5-call HTTP contract: `remember`, `find`, `share`, `publish`, `getJob`
 - 5-tool MCP `stdio` adapter and thin TypeScript SDK
 
-Deliberately deferred to v1.1: Linux, delta snapshots, client-side EIP-712
-signing, publish relay, auto-updater. The Python SDK v1.1 slice is implemented.
+Deliberately deferred to v1.1: Linux, client-side EIP-712 signing, publish relay,
+auto-updater. The Python SDK and signed delta snapshots v1.1 slices are
+implemented.
 
 ## Documentation
 
