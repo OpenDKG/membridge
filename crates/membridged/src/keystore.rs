@@ -8,12 +8,20 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
+use argon2::Argon2;
+use chacha20poly1305::aead::{Aead, KeyInit};
+use chacha20poly1305::{ChaCha20Poly1305, Nonce};
 use rand::RngCore;
 use thiserror::Error;
 use zeroize::Zeroizing;
 
 use crate::dpapi::{self, DpapiError};
 use crate::ids;
+
+const PASSPHRASE_MAGIC: &[u8; 5] = b"MBRK1";
+const PASSPHRASE_SALT: usize = 16;
+const PASSPHRASE_NONCE: usize = 12;
+const PASSPHRASE_TAG: usize = 16;
 
 /// Errors from key and token bootstrap.
 #[derive(Debug, Error)]
@@ -44,6 +52,17 @@ pub enum KeyError {
 
     #[error("database key already exists: {0:?}")]
     KeyExists(PathBuf),
+
+    #[error(
+        "a passphrase is required on this platform; set MEMBRIDGE_PASSPHRASE or MEMBRIDGE_PASSPHRASE_FILE"
+    )]
+    PassphraseRequired,
+
+    #[error("the passphrase is invalid or the encrypted key file is corrupted")]
+    InvalidPassphrase,
+
+    #[error("the encrypted passphrase key file is malformed")]
+    MalformedPassphraseKey,
 }
 
 /// Resolved paths under the membridge data directory.
@@ -52,6 +71,7 @@ pub struct Paths {
     pub data_dir: PathBuf,
     pub db_path: PathBuf,
     pub key_path: PathBuf,
+    pub passphrase_key_path: PathBuf,
     pub token_path: PathBuf,
     pub session_path: PathBuf,
 }
@@ -68,10 +88,23 @@ impl Paths {
         Ok(Self {
             db_path: data_dir.join("membridge.db"),
             key_path: data_dir.join("store.key.dpapi"),
+            passphrase_key_path: data_dir.join("store.key.enc"),
             token_path: data_dir.join("session.token"),
             session_path: data_dir.join("session.json"),
             data_dir,
         })
+    }
+
+    /// Key file active on this platform.
+    pub fn active_key_path(&self) -> &Path {
+        #[cfg(windows)]
+        {
+            &self.key_path
+        }
+        #[cfg(unix)]
+        {
+            &self.passphrase_key_path
+        }
     }
 }
 
@@ -103,6 +136,7 @@ fn default_data_dir() -> Result<PathBuf, KeyError> {
 }
 
 /// Read the existing DPAPI-wrapped key, or create one on first start.
+#[cfg(windows)]
 pub fn load_or_create_key(paths: &Paths) -> Result<Zeroizing<Vec<u8>>, KeyError> {
     if paths.key_path.exists() {
         return read_key(&paths.key_path);
@@ -135,6 +169,7 @@ pub fn load_or_create_key(paths: &Paths) -> Result<Zeroizing<Vec<u8>>, KeyError>
     }
 }
 
+#[cfg(windows)]
 fn read_key(path: &Path) -> Result<Zeroizing<Vec<u8>>, KeyError> {
     let wrapped = fs::read(path)?;
     let key = dpapi::unprotect(&wrapped)?;
@@ -142,6 +177,105 @@ fn read_key(path: &Path) -> Result<Zeroizing<Vec<u8>>, KeyError> {
         return Err(KeyError::WrongKeyLength(key.len()));
     }
     Ok(key)
+}
+
+/// Unix fallback: Argon2id-derived ChaCha20-Poly1305 key file.
+#[cfg(unix)]
+pub fn load_or_create_key(paths: &Paths) -> Result<Zeroizing<Vec<u8>>, KeyError> {
+    let passphrase = read_passphrase()?;
+    if paths.passphrase_key_path.exists() {
+        let blob = fs::read(&paths.passphrase_key_path)?;
+        return unwrap_key_with_passphrase(&blob, passphrase.as_str());
+    }
+
+    let mut generated = Zeroizing::new(vec![0_u8; 32]);
+    rand::rng().fill_bytes(generated.as_mut_slice());
+    let blob = wrap_key_with_passphrase(generated.as_slice(), passphrase.as_str())?;
+    match write_private_file_new(&paths.passphrase_key_path, &blob) {
+        Ok(()) => Ok(generated),
+        Err(KeyError::Io(error)) if error.kind() == io::ErrorKind::AlreadyExists => {
+            let blob = fs::read(&paths.passphrase_key_path)?;
+            unwrap_key_with_passphrase(&blob, passphrase.as_str())
+        }
+        Err(error) => Err(error),
+    }
+}
+
+#[cfg(unix)]
+fn read_passphrase() -> Result<Zeroizing<String>, KeyError> {
+    if let Ok(value) = std::env::var("MEMBRIDGE_PASSPHRASE") {
+        let value = value.trim().to_owned();
+        if !value.is_empty() {
+            return Ok(Zeroizing::new(value));
+        }
+    }
+    if let Some(path) = std::env::var_os("MEMBRIDGE_PASSPHRASE_FILE") {
+        let contents = fs::read_to_string(path)?;
+        let value = contents
+            .lines()
+            .map(str::trim)
+            .find(|line| !line.is_empty() && !line.starts_with('#'))
+            .ok_or(KeyError::PassphraseRequired)?;
+        return Ok(Zeroizing::new(value.to_owned()));
+    }
+    Err(KeyError::PassphraseRequired)
+}
+
+/// Wrap a 32-byte database key with Argon2id + ChaCha20-Poly1305.
+pub fn wrap_key_with_passphrase(key: &[u8], passphrase: &str) -> Result<Vec<u8>, KeyError> {
+    if key.len() != 32 {
+        return Err(KeyError::WrongKeyLength(key.len()));
+    }
+    let mut salt = [0_u8; PASSPHRASE_SALT];
+    let mut nonce_bytes = [0_u8; PASSPHRASE_NONCE];
+    rand::rng().fill_bytes(&mut salt);
+    rand::rng().fill_bytes(&mut nonce_bytes);
+
+    let mut derived = Zeroizing::new([0_u8; 32]);
+    Argon2::default()
+        .hash_password_into(passphrase.as_bytes(), &salt, derived.as_mut())
+        .map_err(|_| KeyError::InvalidPassphrase)?;
+    let cipher = ChaCha20Poly1305::new_from_slice(derived.as_ref())
+        .map_err(|_| KeyError::InvalidPassphrase)?;
+    let nonce = Nonce::from_slice(&nonce_bytes);
+    let ciphertext = cipher
+        .encrypt(nonce, key)
+        .map_err(|_| KeyError::InvalidPassphrase)?;
+
+    let mut blob = Vec::with_capacity(5 + PASSPHRASE_SALT + PASSPHRASE_NONCE + ciphertext.len());
+    blob.extend_from_slice(PASSPHRASE_MAGIC);
+    blob.extend_from_slice(&salt);
+    blob.extend_from_slice(&nonce_bytes);
+    blob.extend_from_slice(&ciphertext);
+    Ok(blob)
+}
+
+/// Unwrap a passphrase-encrypted database key.
+pub fn unwrap_key_with_passphrase(
+    blob: &[u8],
+    passphrase: &str,
+) -> Result<Zeroizing<Vec<u8>>, KeyError> {
+    let minimum = 5 + PASSPHRASE_SALT + PASSPHRASE_NONCE + 32 + PASSPHRASE_TAG;
+    if blob.len() != minimum || &blob[..5] != PASSPHRASE_MAGIC {
+        return Err(KeyError::MalformedPassphraseKey);
+    }
+    let salt = &blob[5..5 + PASSPHRASE_SALT];
+    let nonce_bytes = &blob[5 + PASSPHRASE_SALT..5 + PASSPHRASE_SALT + PASSPHRASE_NONCE];
+    let ciphertext = &blob[5 + PASSPHRASE_SALT + PASSPHRASE_NONCE..];
+
+    let mut derived = Zeroizing::new([0_u8; 32]);
+    Argon2::default()
+        .hash_password_into(passphrase.as_bytes(), salt, derived.as_mut())
+        .map_err(|_| KeyError::InvalidPassphrase)?;
+    let cipher = ChaCha20Poly1305::new_from_slice(derived.as_ref())
+        .map_err(|_| KeyError::InvalidPassphrase)?;
+    let plaintext = cipher
+        .decrypt(Nonce::from_slice(nonce_bytes), ciphertext)
+        .map_err(|_| KeyError::InvalidPassphrase)?;
+    if plaintext.len() != 32 {
+        return Err(KeyError::WrongKeyLength(plaintext.len()));
+    }
+    Ok(Zeroizing::new(plaintext))
 }
 
 /// Create a fresh 256-bit bearer token and persist it for the current user.
@@ -186,6 +320,7 @@ pub fn export_recovery(paths: &Paths, out: &Path) -> Result<(), KeyError> {
 }
 
 /// Read a recovery artifact and re-wrap the key with DPAPI.
+#[cfg(windows)]
 pub fn restore_recovery(paths: &Paths, recovery_file: &Path, force: bool) -> Result<(), KeyError> {
     if paths.key_path.exists() && !force {
         return Err(KeyError::KeyExists(paths.key_path.clone()));
@@ -193,6 +328,19 @@ pub fn restore_recovery(paths: &Paths, recovery_file: &Path, force: bool) -> Res
     let key = read_recovery_file(recovery_file)?;
     let wrapped = dpapi::protect(key.as_slice())?;
     write_private_file(&paths.key_path, &wrapped)?;
+    Ok(())
+}
+
+/// Read a recovery artifact and re-wrap it with the Linux passphrase key.
+#[cfg(unix)]
+pub fn restore_recovery(paths: &Paths, recovery_file: &Path, force: bool) -> Result<(), KeyError> {
+    if paths.passphrase_key_path.exists() && !force {
+        return Err(KeyError::KeyExists(paths.passphrase_key_path.clone()));
+    }
+    let key = read_recovery_file(recovery_file)?;
+    let passphrase = read_passphrase()?;
+    let wrapped = wrap_key_with_passphrase(key.as_slice(), passphrase.as_str())?;
+    write_private_file(&paths.passphrase_key_path, &wrapped)?;
     Ok(())
 }
 
@@ -341,7 +489,7 @@ mod tests {
 
     use super::{
         Paths, create_session_token, export_recovery, load_or_create_key, read_recovery_file,
-        read_token, restore_recovery,
+        read_token, restore_recovery, unwrap_key_with_passphrase, wrap_key_with_passphrase,
     };
     use crate::ids;
 
@@ -390,6 +538,21 @@ mod tests {
 
         assert!(restore_recovery(&paths, &recovery, false).is_err());
         restore_recovery(&paths, &recovery, true).unwrap();
+    }
+
+    #[test]
+    fn passphrase_wrap_round_trip_and_wrong_passphrase() {
+        let key = [0x42_u8; 32];
+        let blob = wrap_key_with_passphrase(&key, "correct horse battery staple").unwrap();
+        assert_ne!(blob.as_slice(), key.as_slice());
+        let restored = unwrap_key_with_passphrase(&blob, "correct horse battery staple").unwrap();
+        assert_eq!(restored.as_slice(), key.as_slice());
+        assert!(unwrap_key_with_passphrase(&blob, "wrong passphrase").is_err());
+
+        let mut tampered = blob;
+        let last = tampered.len() - 1;
+        tampered[last] ^= 0xff;
+        assert!(unwrap_key_with_passphrase(&tampered, "correct horse battery staple").is_err());
     }
 
     #[test]

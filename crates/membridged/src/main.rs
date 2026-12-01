@@ -254,7 +254,7 @@ fn init(args: &DataArgs) -> Result<()> {
     let _database = Database::open(&paths.db_path, &key).context("open encrypted store")?;
 
     println!("initialized: {}", paths.db_path.display());
-    println!("key file: {}", paths.key_path.display());
+    println!("key file: {}", paths.active_key_path().display());
     Ok(())
 }
 
@@ -262,8 +262,8 @@ fn key_status(args: &DataArgs) -> Result<()> {
     let paths = Paths::resolve(args.data_dir.as_deref()).context("resolve data directory")?;
     println!("data dir: {}", paths.data_dir.display());
     println!("database: {}", paths.db_path.display());
-    println!("key file: {}", paths.key_path.display());
-    println!("key present: {}", paths.key_path.exists());
+    println!("key file: {}", paths.active_key_path().display());
+    println!("key present: {}", paths.active_key_path().exists());
     println!("database present: {}", paths.db_path.exists());
     Ok(())
 }
@@ -340,7 +340,7 @@ fn key_restore_recovery(args: &KeyRestoreArgs) -> Result<()> {
     let paths = Paths::resolve(args.data_dir.as_deref()).context("resolve data directory")?;
     keystore::restore_recovery(&paths, &args.from, args.force)
         .context("restore DPAPI key from recovery file")?;
-    println!("key file: {}", paths.key_path.display());
+    println!("key file: {}", paths.active_key_path().display());
     Ok(())
 }
 
