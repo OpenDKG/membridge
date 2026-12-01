@@ -101,11 +101,18 @@ script also computes the V10 public triple/Merkle commitment with
 one-quad draft. The draft is discarded without sharing or publishing.
 Evidence: [`docs/evidence/v10-eip712-parity.json`](evidence/v10-eip712-parity.json).
 
-The calculator supports already-canonical N-Triples terms, byte-sorted and
-deduplicated leaves, odd-leaf duplication, the no-private-data sentinel and
-optional private sub-roots collapsed with the same V10 tree before
-`hashPair(publicRoot, privateDataHash)`. Its public and private composition
-vectors match the node implementation. Still node-side: RDFC-1.0 blank-node
-canonicalization and literal value-space normalization beyond the canonical
-input form. For those graphs, let the node produce `merkleRoot` and finalize,
-then verify the digest before using the signature.
+The calculator supports byte-sorted and deduplicated leaves, odd-leaf
+duplication, the no-private-data sentinel, optional private sub-roots collapsed
+with the same V10 tree, and RDFC-1.0 public blank-node canonicalization via
+`rdf-canon`. Blank nodes are mapped to the reserved
+`urn:dkg:ka-skolem:c14nN` namespace before hashing.
+
+Live evidence:
+- public one-quad and blank-node roots match the node;
+- the private composition vectors match the node algorithm.
+
+Still node-side: private-partition skolemization (shared public/private blank
+nodes), literal value-space normalization beyond the canonical input form, and
+the node's exact `ka-skolem` collision checks. For those graphs, let the node
+produce `merkleRoot` and finalize, then verify the digest before using the
+signature.
