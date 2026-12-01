@@ -13,12 +13,12 @@ Phase 1 local-first slices are implemented: encrypted store migrations, DPAPI
 key bootstrap, RFC 8785 content hashes, `remember`/`find`, the loopback HTTP
 daemon, durable share/publish intake, offline export, the real TypeScript SDK
 and the five-tool MCP stdio adapter. The daemon works without a funded DKG
-node; live publish remains an optional integration gate and is never reported
-as a success without a real UAL.
+node; live publish remains optional and is never reported as a success without
+a real UAL.
 
 | Gate | Status |
 |---|---|
-| 0.1 — live DKG V10.1.3 contract | OPEN/PARTIAL: off-chain lifecycle passes; live publish blocked by the test node's funding/RPC state |
+| 0.1 — live DKG V10.1.3 contract | PASS: off-chain lifecycle, live VM publish (`.../40`), duplicate publish rejection |
 | 0.2 — Windows encrypted SQLite/FTS5/DPAPI | PASS: 20/20 checks |
 
 The owner approved local-first v1.0 in

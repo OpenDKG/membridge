@@ -1,6 +1,6 @@
 # ADR 0001: Local-first v1.0 without a funded DKG node
 
-**Status:** Accepted — owner override, 2026-12-01
+**Status:** Accepted — owner override, 2026-12-01; Gate 0.1 later passed the same day
 **Supersedes:** the Phase 0 exit-gate sequencing in handoff v2.1 for the local-first scope only
 
 ## Context
@@ -55,3 +55,17 @@ Ship **v1.0 local-first** without requiring a funded DKG node:
   labelled as such.
 - **Switch chains or run a local EVM:** out of scope for v1.0 and not a
   substitute for the pinned public testnet contract.
+
+## Update — 2026-12-01
+
+Gate 0.1 subsequently passed. After the public OriginTrail faucet hot wallet was
+topped up, `scripts/fund-testnet.mjs` funded all three node wallets, the test
+context graph was registered on-chain (`onChainId: 1288`), and the live publish
+returned UAL `did:dkg:base:84532/0x3af6b30b0e08b73ad605ff2842ce60ea673274b4/40`
+with txHash `0x238b57a4fdc742834f9db9254af2f94dec55561841ccb4b088f2a2b3c0cd69ae`.
+A repeat publish returned `409 PUBLISH_NOT_FULL_SHARE`.
+
+The local-first decision remains in force as a product capability: offline
+`remember` / `find` / export must work without a node, and live publish is
+optional. The original "Gate 0.1 stays OPEN" clause is superseded by this
+update.

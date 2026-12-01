@@ -1,7 +1,7 @@
 # DKG V10 compatibility report
 
 **Gate:** 0.1 live conformance
-**Status:** PARTIAL — off-chain lifecycle passes, live VM publish is blocked by node funding/RPC state
+**Status:** PASS — off-chain lifecycle and live VM publish verified on Base Sepolia
 **Node:** OriginTrail DKG `10.1.3`, commit `4e3c028a`, role `edge`, Base Sepolia testnet
 **Endpoint:** `http://127.0.0.1:9200`
 **Agent:** `0x3Af6b30B0e08b73aD605ff2842Ce60Ea673274b4`
@@ -12,8 +12,12 @@ stop it. Re-run with:
 
 ```powershell
 $env:DKG_TOKEN_FILE = "$env:LOCALAPPDATA\org.origintrail.dkgmini\dkg-node-home\auth.token"
-node tests/conformance/run.mjs
+node scripts/gate01-check.mjs
+node tests/conformance/run.mjs --attempt-publish
 ```
+
+`--attempt-publish` mints a test Knowledge Asset and spends Base Sepolia gas
+and test TRAC. Omit it for an off-chain-only run.
 
 ## Summary
 
@@ -25,7 +29,9 @@ node tests/conformance/run.mjs
 | Knowledge Asset create → write → read → finalize → share | PASS |
 | SWM lifecycle and SPARQL read-back | PASS |
 | Context Graph policy inspection | PASS |
-| Live VM publish | BLOCKED by node RPC scan budget and zero wallet balance |
+| On-chain Context Graph registration | PASS — `POST /api/context-graph/register` returned `onChainId: 1288` |
+| Live VM publish | PASS — UAL `did:dkg:base:84532/0x3af6.../40` |
+| Duplicate publish rejection | PASS — `409 PUBLISH_NOT_FULL_SHARE` |
 | Per-asset private content API | Not present on v10.1.3 |
 | Outbox retry/resume | Deferred to Phase 3 (client behavior) |
 
@@ -42,6 +48,7 @@ boundary and only expand when a route requires it.
 | Identity | `GET /api/agent/identity` | — | `200`; `agentAddress`, `agentDid`, `peerId`, `nodeIdentityId` |
 | Create CG | `POST /api/context-graph/create` | `{id,name,accessPolicy:1}` | `200`; `{created,uri}` |
 | Duplicate CG | same | same | `409`; `{error:"Context graph ... already exists"}` |
+| Register CG | `POST /api/context-graph/register` | `{id,accessPolicy:1}` | `200`; `{registered:"membridge-conformance",onChainId:"1288",hint:"..."}` |
 | Create KA | `POST /api/knowledge-assets` | `{contextGraphId,name}` | `201`; `{name,assertionUri,alreadyExists:false,status:"draft-open"}` |
 | Write | `POST /api/knowledge-assets/{name}/wm/write` | `{contextGraphId,quads:[{subject,predicate,object}]}` | `200`; `{written:2}` |
 | Read WM | `GET /api/knowledge-assets/{name}/wm/quads?contextGraphId=...` | — | `200`; `{quads:[...],count:2}` before share |
@@ -49,8 +56,9 @@ boundary and only expand when a route requires it.
 | Share | `POST /api/knowledge-assets/{name}/swm/share` | `{contextGraphId,entities:"all"}` | `200`; lifecycle moves to `promoted` |
 | History | `GET /api/knowledge-assets/{name}?contextGraphId=...` | — | `200`; `state:"promoted"`, `memoryLayer:"SWM"`, `status:"swm-shared"` |
 | Query SWM | `POST /api/query` | `{sparql,contextGraphId,view:"shared-working-memory"}` | `200`; `{result:{type:"bindings",bindings:[...]},semantics:"per-asset",phases:{...}}` |
-| Balances | `GET /api/wallets/balances` | — | `200`; three wallets, `eth:"0.0"`, `trac:"0.0"`, symbol `v9TRAC` |
-| Publish | `POST /api/knowledge-assets/{name}/vm/publish` | `{contextGraphId,options:{publishEpochs:2}}` | `500`; context-graph resolution scan budget exhausted before mint |
+| Balances | `GET /api/wallets/balances` | — | `200`; three wallets, funded `0.003` ETH / `3000` v9TRAC total; after publish `0.0029599` / `2900` |
+| Publish | `POST /api/knowledge-assets/{name}/vm/publish` | `{contextGraphId,options:{publishEpochs:2}}` | `200`; `ual`, `kaId`, `txHash` |
+| Duplicate publish | same | same | `409`; `{code:"PUBLISH_NOT_FULL_SHARE"}` |
 | Missing CG | `POST /api/knowledge-assets` | unknown bare ID | `400`; `{code:"CONTEXT_GRAPH_NOT_FOUND"}` |
 | Missing token | `GET /api/agent/identity` | — | `401` |
 
@@ -61,11 +69,11 @@ response from the run:
 
 ```json
 {
-  "merkleRoot": "0xf35adf6d130d936db29a16f1132deb18a238465691b2e0f2b2d99f2075041c0a",
+  "merkleRoot": "0x472e311357c561d81a5d8c7c3c1d0c9bb145a0f4dbf314bb93d9069f8ac9b1e1",
   "authorAddress": "0x3Af6b30B0e08b73aD605ff2842Ce60Ea673274b4",
   "schemeVersion": 1,
   "chainId": "84532",
-  "kaUal": "did:dkg:base:84532/0x3af6b30b0e08b73ad605ff2842ce60ea673274b4/36",
+  "kaUal": "did:dkg:base:84532/0x3af6b30b0e08b73ad605ff2842ce60ea673274b4/40",
   "assertionVersion": "1"
 }
 ```
@@ -114,30 +122,37 @@ route. It is not a share/publish access-policy mechanism. **Do not invent a
 per-record policy field.** Published assets in a private CG remain
 access-controlled by the CG; `published` must never be translated to `public`.
 
-## Publish blocker (Gate 0.1 not yet PASS)
+## Publish evidence (Gate 0.1 PASS)
 
-The node has three wallets and all report `0.0` ETH and `0.0` v9TRAC on Base
-Sepolia. The publish attempt reached the route and accepted
-`options.publishEpochs`, then failed during context-graph resolution:
+The earlier publish attempt was blocked by zero wallet balances and the node's
+historical `eth_getLogs` scan budget. The blocker was resolved without changing
+the membridge client:
 
-```text
-resolveContextGraphIdByNameHash: historical ContextGraphCreated scan would
-need 11320 eth_getLogs calls over blocks [43145986, 65784846] at a 2000-block
-window (budget 6750 pages).
+1. The public OriginTrail faucet hot wallet was topped up with Base Sepolia ETH.
+2. `node scripts/fund-testnet.mjs` funded all three node wallets with
+   `0.001` ETH + `1000` test TRAC each (`requestId` recorded in the report).
+3. `POST /api/context-graph/register` registered `membridge-conformance`
+   on-chain as `onChainId: 1288`, which removed the need for the historical
+   name-hash scan on publish.
+4. `POST /api/knowledge-assets/{name}/vm/publish` returned `200` with:
+
+```json
+{
+  "ual": "did:dkg:base:84532/0x3af6b30b0e08b73ad605ff2842ce60ea673274b4/40",
+  "kaId": "26670025306398379451761563214802866712940954590211705082062626926811531968552",
+  "txHash": "0x238b57a4fdc742834f9db9254af2f94dec55561841ccb4b088f2a2b3c0cd69ae"
+}
 ```
 
-This is a **node RPC scan-budget** failure before minting, not a proven
-insufficient-TRAC response. To turn Gate 0.1 into PASS:
+5. Repeating the same publish returned `409 PUBLISH_NOT_FULL_SHARE`; no second
+   mint was attempted.
 
-1. Fund one node wallet with Base Sepolia ETH and test TRAC.
-2. Pre-register the target context graph on-chain (or run on a node whose
-   `eth_getLogs` budget covers the historical scan).
-3. Re-run `node tests/conformance/run.mjs --attempt-publish`.
-4. Verify the returned `ual` and `txHash`; then submit the same publish again
-   and confirm it is rejected rather than double-minted
-   (`409 PUBLISH_NOT_FULL_SHARE` / `PUBLISH_INTENT_STALE` per node docs).
-5. Exercise kill/restart during the synchronous publish in Phase 3 and confirm
-   the outbox resumes from `remote_stage` without a duplicate KA.
+Wallet balances after the publish were `0.0029599` ETH and `2900` v9TRAC total
+(the publish consumed about `0.00004` ETH and `100` TRAC). The test used the
+public Base Sepolia testnet only.
+
+Kill/restart during a synchronous publish and client outbox resume remain a
+Phase 3 test; the node route contract is verified.
 
 ## Error behavior verified
 
@@ -147,7 +162,7 @@ insufficient-TRAC response. To turn Gate 0.1 into PASS:
 | Unknown bare context graph | `400 CONTEXT_GRAPH_NOT_FOUND` before any write |
 | Duplicate context graph | `409` |
 | Node unreachable | client transport `TypeError`; no silent success |
-| Publish with zero funds / unresolved CG | `500` with the RPC scan-budget message above |
+| Duplicate publish | `409 PUBLISH_NOT_FULL_SHARE`; no second mint |
 
 ## Compatibility decisions
 

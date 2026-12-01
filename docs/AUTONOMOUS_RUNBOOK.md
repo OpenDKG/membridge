@@ -3,15 +3,16 @@
 This runbook is for scheduled or unattended membridge work sessions.
 
 **Scope decision:** [ADR 0001](adr/0001-local-first-v1.md) authorizes v1.0
-local-first development without a funded DKG node. Live publish remains an
-open integration gate, but it no longer blocks local daemon, SDK or MCP work.
+local-first development without a funded DKG node. Live publish is also
+verified, so both Phase 0 gates are green.
 
 ## Current state
 
-- Phase 0, Gate 0.1 is **OPEN/PARTIAL** — live publish is not verified.
+- Phase 0, Gate 0.1 is **PASS** — UAL `.../40`, duplicate publish rejected.
 - Phase 0, Gate 0.2 is **PASS**.
 - v1.0 local-first implementation may proceed on `main`.
-- Blocker issue: `OpenDKG/membridge#5` (only for the live-publish claim).
+- Phase 1 is in progress: store, daemon, SDK, export and MCP slices landed.
+- Issue `OpenDKG/membridge#5` is resolved and closed.
 - Repository: `D:\Websites\Software\DKG Edge Lite`, branch `main`.
 
 Read before acting:
@@ -23,9 +24,9 @@ Read before acting:
 
 ## Hard rules
 
-1. **Never fake Gate 0.1.** A publish claim requires a real UAL and txHash from
-   a live node. `share`/`publish` may queue and report `node_unavailable` or
-   `funding_required`; that is not a pass.
+1. **Never fake Gate 0.1.** The gate is PASS with a real UAL/txHash on record.
+   A later `share`/`publish` that queues or reports `node_unavailable` /
+   `funding_required` is not a new pass and must not be reported as one.
 2. **Local-first work is allowed.** Build `remember`, `find`, baseline reads,
    export, encrypted storage, auth, SDK and MCP without a node.
 3. **Never print or commit a token, DPAPI blob, database key, wallet key or
@@ -53,38 +54,42 @@ git status --short
 If the tree is dirty from a previous run, inspect the diff and finish or revert
 it deliberately. Do not discard user work.
 
-### 2. Optionally check live-publish readiness
+### 2. Optional live health check
 
 ```powershell
 $env:DKG_TOKEN_FILE = 'C:\Users\llm\AppData\Local\org.origintrail.dkgmini\dkg-node-home\auth.token'
 node scripts/gate01-check.mjs
 ```
 
-This is informational for the live gate. It never prints the token.
+This is informational and never prints the token. The live publish was already
+verified with UAL `.../40`; do **not** run `--attempt-publish` on every schedule
+and do not mint throwaway assets. Run the live conformance only when a change
+touches the publish/outbox boundary and the node has funds.
 
-- If `funded` is true, you may run
-  `node tests/conformance/run.mjs --attempt-publish`. If it returns a real
-  UAL/txHash, update the evidence docs and close issue #5.
-- If `funded` is false or the node is unreachable, **continue local-first work**
-  instead of stopping. Do not create throwaway Knowledge Assets just to test.
+If the node is unfunded or unreachable, continue local-first work instead of
+stopping.
 
 ### 3. Continue the local-first implementation
 
-Current priority order:
+Landed in Phase 1 so far:
 
-1. **Production store** — schema migrations, `memories`, `memories_fts`,
-   `outbox_jobs`, `audit_events`, snapshot tables; DPAPI key bootstrap; RFC 8785
-   JCS content hashes; safe FTS5 search.
-2. **Daemon HTTP** — bind `127.0.0.1`, per-session bearer token with a
-   current-user-only DACL, exact Host check, Origin policy, `/v1/remember`,
-   `/v1/find`, `/v1/share`, `/v1/publish`, `/v1/jobs/{id}`.
-3. **Outbox** — frozen JSON-LD payload at enqueue, step-level state machine,
-   durable `node_unavailable` / `funding_required` states, no duplicate KA on
-   resume.
-4. **Manual export** — JSON-LD / N-Quads without a node.
-5. **TypeScript SDK** — real `fetch` implementation for the five calls.
-6. **MCP stdio adapter** — exactly five tools, no DKG tool mirroring.
-7. **Tests** — store, auth/Host/Origin, FTS escaping, HTTP contract, SDK.
+- encrypted store migrations, memories/FTS5, outbox and audit tables
+- DPAPI key bootstrap, RFC 8785 content hashes
+- loopback daemon with the five HTTP calls
+- durable share/publish intake with `node_unavailable` handling
+- offline JSON-LD / N-Quads export
+- real TypeScript SDK and five-tool MCP stdio adapter
+
+Next priority order:
+
+1. **Harden the HTTP boundary** — current-user-only DACL for the token file,
+   exact Host/Origin tests, concurrent-client tests, cold-start budget.
+2. **Outbox state machine** — frozen JSON-LD payload, step-level resume,
+   no duplicate KA on kill/restart.
+3. **Signed baseline snapshots** — Phase 2 signing CLI, key rotation,
+   anti-rollback, atomic apply.
+4. **Tests and packaging** — full local suite, Windows installer, release
+   pipeline, security docs.
 
 Acceptance for the local-first slice:
 
@@ -104,7 +109,7 @@ phase complete without a green local verification run.
 
 End with a short status containing:
 
-- Gate 0.1 state (`OPEN` / `PASS`) and the reason;
+- Gate 0.1 state (`PASS`; include the UAL only when a new live run happened);
 - what changed (files, commits) or `no changes`;
 - any blocker that needs the user;
 - the next scheduled action.
