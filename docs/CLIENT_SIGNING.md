@@ -27,6 +27,11 @@ membridge-sign v10-merkle `
   --quads quads.json `
   --expect 0x...
 
+membridge-sign v10-merkle `
+  --quads public.json `
+  --private-roots 0x<root1>,0x<root2> `
+  --expect 0x...
+
 membridge-sign eip712-sign-finalize `
   --finalize finalize.json `
   --key D:\offline\wallet.key `
@@ -96,9 +101,11 @@ script also computes the V10 public triple/Merkle commitment with
 one-quad draft. The draft is discarded without sharing or publishing.
 Evidence: [`docs/evidence/v10-eip712-parity.json`](evidence/v10-eip712-parity.json).
 
-The public-Merkle calculator supports already-canonical N-Triples terms,
-byte-sorted/deduplicated leaves, odd-leaf duplication and the no-private-data
-sentinel. Still node-side: RDFC-1.0 blank-node canonicalization, literal
-value-space normalization beyond the canonical input form, and private
-sub-roots. For those graphs, let the node produce `merkleRoot` and finalize,
+The calculator supports already-canonical N-Triples terms, byte-sorted and
+deduplicated leaves, odd-leaf duplication, the no-private-data sentinel and
+optional private sub-roots collapsed with the same V10 tree before
+`hashPair(publicRoot, privateDataHash)`. Its public and private composition
+vectors match the node implementation. Still node-side: RDFC-1.0 blank-node
+canonicalization and literal value-space normalization beyond the canonical
+input form. For those graphs, let the node produce `merkleRoot` and finalize,
 then verify the digest before using the signature.

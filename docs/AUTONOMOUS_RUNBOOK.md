@@ -27,8 +27,8 @@ verified, so both Phase 0 gates are green.
   upsert/delete application and stale-base rejection.
 - Client-side EIP-712 `AuthorAttestation` typed-data and simple public-Merkle
   parity are verified against a live finalize, with `eip712-sign-finalize` for
-  direct signing of a node seal; RDFC-1.0 blank-node/private-root parity remains
-  node-side.
+  direct signing of a node seal; public/private commitment composition is
+  implemented, while RDFC-1.0 blank-node canonicalization remains node-side.
 - Linux build/test CI and Argon2id passphrase key fallback landed; Secret
   Service keyring remains future work.
 - Issue `OpenDKG/membridge#5` is resolved and closed.
@@ -105,7 +105,7 @@ Next priority order:
 1. **Release-operator certificate** — provide the OV/EV Authenticode PFX secret
    and optionally an MSI; the signing/packaging code is already in place.
 2. **Remaining v1.1 deferrals** — Secret Service keyring and RDFC-1.0
-   blank-node/private-root parity for client-side commitments.
+   blank-node canonicalization for client-side commitments.
 
 Acceptance for the local-first slice:
 

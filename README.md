@@ -26,10 +26,9 @@ freshness, atomic apply, an offline `/v1/snapshots/active` read path and
 A dependency-free Python SDK is available under
 [`sdks/py`](sdks/py/README.md). Signed delta snapshots, a Linux Argon2id
 passphrase key fallback, and client-side EIP-712 signing with verified V10
-`AuthorAttestation` typed-data and simple public-Merkle parity are implemented,
-including direct signing of a node finalize response. V10 RDFC-1.0
-blank-node/private-root parity and Secret Service keyring support remain v1.1
-work.
+`AuthorAttestation` typed-data parity, direct finalize signing and V10
+public/private commitment composition are implemented. V10 RDFC-1.0 blank-node
+canonicalization and Secret Service keyring support remain v1.1 work.
 
 | Gate | Status |
 |---|---|
