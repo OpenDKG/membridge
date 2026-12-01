@@ -20,7 +20,8 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test:integration": "node test/integration.mjs",
-    "test:mcp": "node test/mcp.mjs"
+    "test:mcp": "node test/mcp.mjs",
+    "test:worker": "node test/worker.mjs"
   },
   "engines": {
     "node": ">=22.13.0"

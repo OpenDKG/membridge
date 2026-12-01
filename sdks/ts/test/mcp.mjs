@@ -45,7 +45,7 @@ function startDaemon() {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "membridge-mcp-it-"));
   const child = spawn(
     daemonBinary,
-    ["serve", "--data-dir", dataDir, "--port", "0"],
+    ["serve", "--data-dir", dataDir, "--port", "0", "--no-worker"],
     { stdio: ["ignore", "pipe", "pipe"], windowsHide: true },
   );
   let stdout = "";

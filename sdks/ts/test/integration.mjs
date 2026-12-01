@@ -49,7 +49,7 @@ function sleep(ms) {
 
 function startDaemon({ nodeUrl, nodeTokenFile } = {}) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "membridge-it-"));
-  const args = ["serve", "--data-dir", dataDir, "--port", "0"];
+  const args = ["serve", "--data-dir", dataDir, "--port", "0", "--no-worker"];
   if (nodeUrl) args.push("--node-url", nodeUrl);
   if (nodeTokenFile) args.push("--node-token-file", nodeTokenFile);
 

@@ -26,10 +26,12 @@ Push-Location sdks/ts
 try {
     node --check test/integration.mjs
     node --check test/mcp.mjs
+    node --check test/worker.mjs
     npm ci
     npm run build
     npm run test:integration
     npm run test:mcp
+    npm run test:worker
 }
 finally {
     Pop-Location
