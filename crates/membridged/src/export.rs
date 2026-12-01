@@ -167,6 +167,7 @@ mod tests {
             context_graph_id: None,
             ual: None,
             data: json!({"agent": "claude-code", "note": "line\nbreak"}),
+            source: crate::db::MemorySource::Local,
         }
     }
 

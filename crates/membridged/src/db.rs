@@ -171,7 +171,24 @@ pub struct NewMemory {
     pub data: Value,
 }
 
-/// A stored memory returned to clients.
+/// Where a search result came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MemorySource {
+    Local,
+    Snapshot,
+}
+
+impl MemorySource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Local => "local",
+            Self::Snapshot => "snapshot",
+        }
+    }
+}
+
+/// A stored memory or verified snapshot record returned to clients.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MemoryRecord {
@@ -188,6 +205,7 @@ pub struct MemoryRecord {
     pub context_graph_id: Option<String>,
     pub ual: Option<String>,
     pub data: Value,
+    pub source: MemorySource,
 }
 
 /// Local search filters.
@@ -197,6 +215,7 @@ pub struct FindQuery {
     pub memory_type: Option<String>,
     pub tags: Vec<String>,
     pub text: Option<String>,
+    pub include_snapshots: bool,
     pub limit: Option<usize>,
 }
 
@@ -411,6 +430,7 @@ impl Database {
             context_graph_id: None,
             ual: None,
             data,
+            source: MemorySource::Local,
         };
 
         self.store.transaction(|tx| {
@@ -480,13 +500,13 @@ impl Database {
             predicates.push("memories_fts MATCH ?".to_owned());
             params.push(OwnedParam::Text(escaped));
         }
-        if let Some(namespace) = namespace {
+        if let Some(namespace) = &namespace {
             predicates.push("m.namespace = ?".to_owned());
-            params.push(OwnedParam::Text(namespace));
+            params.push(OwnedParam::Text(namespace.clone()));
         }
-        if let Some(memory_type) = memory_type {
+        if let Some(memory_type) = &memory_type {
             predicates.push("m.type = ?".to_owned());
-            params.push(OwnedParam::Text(memory_type));
+            params.push(OwnedParam::Text(memory_type.clone()));
         }
         for tag in tags {
             predicates.push(
@@ -516,6 +536,35 @@ impl Database {
         for row in rows {
             items.push(memory_from_row(&row)?);
         }
+
+        let mut total = total;
+        if query.include_snapshots
+            && let Some(snapshot) = self.active_snapshot_bundle()?
+        {
+            let mut snapshot_items = Vec::new();
+            for record in &snapshot.records {
+                let item = snapshot_item(record, &snapshot.manifest)?;
+                if snapshot_matches(
+                    &item,
+                    namespace.as_deref(),
+                    memory_type.as_deref(),
+                    &query.tags,
+                    text.as_deref(),
+                ) {
+                    snapshot_items.push(item);
+                }
+            }
+            total += snapshot_items.len();
+            items.extend(snapshot_items);
+        }
+
+        items.sort_by(|left, right| {
+            right
+                .created_at
+                .cmp(&left.created_at)
+                .then_with(|| right.id.cmp(&left.id))
+        });
+        items.truncate(limit);
 
         Ok(FindPage {
             items,
@@ -1245,7 +1294,84 @@ fn memory_from_row(row: &[Cell]) -> Result<MemoryRecord, DbError> {
         created_at: text_at(row, 10)?,
         updated_at: text_at(row, 11)?,
         data,
+        source: MemorySource::Local,
     })
+}
+
+fn snapshot_item(
+    record: &SnapshotRecord,
+    manifest: &SnapshotStatus,
+) -> Result<MemoryRecord, DbError> {
+    let data = record.data.clone();
+    let title = data
+        .get("title")
+        .and_then(Value::as_str)
+        .unwrap_or(&record.key)
+        .to_owned();
+    let tags = data
+        .get("tags")
+        .and_then(Value::as_array)
+        .map(|tags| {
+            tags.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default();
+    let hash_payload = json!({
+        "snapshotId": manifest.snapshot_id,
+        "recordId": record.record_id,
+        "type": record.record_type,
+        "key": record.key,
+        "data": record.data,
+    });
+    let content_hash = jcs::content_hash(&hash_payload)?;
+
+    Ok(MemoryRecord {
+        id: record.record_id.clone(),
+        namespace: "verified-baseline".to_owned(),
+        memory_type: record.record_type.clone(),
+        title,
+        tags,
+        visibility: Visibility::Local,
+        content_hash,
+        created_at: manifest.issued_at.clone(),
+        updated_at: manifest.issued_at.clone(),
+        context_graph_id: None,
+        ual: None,
+        data,
+        source: MemorySource::Snapshot,
+    })
+}
+
+fn snapshot_matches(
+    item: &MemoryRecord,
+    namespace: Option<&str>,
+    memory_type: Option<&str>,
+    tags: &[String],
+    text: Option<&str>,
+) -> bool {
+    if namespace.is_some_and(|namespace| namespace != item.namespace) {
+        return false;
+    }
+    if memory_type.is_some_and(|memory_type| memory_type != item.memory_type) {
+        return false;
+    }
+    if !tags.iter().all(|tag| item.tags.contains(tag)) {
+        return false;
+    }
+    if let Some(text) = text {
+        let needle = text.to_lowercase();
+        let haystack = format!(
+            "{} {} {} {}",
+            item.title, item.memory_type, item.id, item.data
+        )
+        .to_lowercase();
+        if !haystack.contains(&needle) {
+            return false;
+        }
+    }
+    true
 }
 
 fn job_from_row(row: &[Cell]) -> Result<JobRecord, DbError> {
@@ -1337,7 +1463,10 @@ mod tests {
     use rand::RngCore;
     use serde_json::json;
 
-    use super::{Database, FindQuery, JobOperation, JobStatus, NewJob, NewMemory, idempotency_key};
+    use super::{
+        Database, FindQuery, JobOperation, JobStatus, MemorySource, NewJob, NewMemory,
+        idempotency_key,
+    };
     use crate::ids;
 
     fn temp_database() -> Database {
@@ -1508,6 +1637,38 @@ mod tests {
                 .unwrap(),
             1
         );
+
+        let local = db.remember(memory()).unwrap();
+        let merged = db
+            .find(FindQuery {
+                include_snapshots: true,
+                ..FindQuery::default()
+            })
+            .unwrap();
+        assert_eq!(merged.total, 2);
+        assert_eq!(
+            merged
+                .items
+                .iter()
+                .filter(|item| item.source == MemorySource::Snapshot)
+                .count(),
+            1
+        );
+        assert!(
+            merged
+                .items
+                .iter()
+                .any(|item| item.id == local.id && item.source == MemorySource::Local)
+        );
+        let local_only = db
+            .find(FindQuery {
+                namespace: Some("axiom-workspace".to_owned()),
+                include_snapshots: true,
+                ..FindQuery::default()
+            })
+            .unwrap();
+        assert_eq!(local_only.total, 1);
+        assert_eq!(local_only.items[0].source, MemorySource::Local);
 
         let again = verify_bundle(&bundle, &registry, &crate::time::now_rfc3339()).unwrap();
         assert!(db.apply_snapshot(&again).is_err());

@@ -44,6 +44,8 @@ export interface MemoryItem {
   contextGraphId: string | null;
   ual: string | null;
   data?: Record<string, unknown>;
+  /** `snapshot` items are read-only verified baseline records. */
+  source: "local" | "snapshot";
 }
 
 /** No baseline snapshot engine is installed yet; the daemon reports `stale`. */

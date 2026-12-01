@@ -485,13 +485,6 @@ struct FindBody {
 
 fn find(state: &State, request: &Request) -> Result<HttpResponse, HttpError> {
     let body: FindBody = parse_json(&request.body)?;
-    if body.include_snapshots == Some(true) {
-        return Err(HttpError::bad_request(
-            "SNAPSHOT_MERGE_NOT_AVAILABLE",
-            "active snapshot records are served at /v1/snapshots/active; merging them into find is not implemented yet",
-        ));
-    }
-
     let db = lock_db(state)?;
     let page = db
         .find(FindQuery {
@@ -499,6 +492,7 @@ fn find(state: &State, request: &Request) -> Result<HttpResponse, HttpError> {
             memory_type: body.memory_type,
             tags: body.tags,
             text: body.text,
+            include_snapshots: body.include_snapshots.unwrap_or(false),
             limit: body.limit,
         })
         .map_err(map_db_error)?;
