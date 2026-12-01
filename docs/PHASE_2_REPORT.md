@@ -48,7 +48,11 @@ membridge-sign sign --key D:\offline\curator.pk8 --key-id curator-2026-01 `
 
 - The private key is written once with a current-user-only DACL; it is never
   printed.
-- `--registry-out` writes the public pinned registry entry.
+- `--registry-out` writes a new public pinned registry entry;
+  `--registry <existing>` appends a rotation key without replacing old entries.
+- `membridge-sign registry --registry <file> status|add|revoke` lists keys,
+  adds/replaces a public key and marks a key revoked. Revocation is enforced by
+  the verifier; rotation is an append plus a new versioned bundle.
 - The records file is an array or `{ "records": [...] }`.
 - `sign` refuses to overwrite an existing bundle.
 
@@ -77,11 +81,14 @@ transaction. `snapshot status` reports the active manifest, bundle SHA-256 and
 
 - `find` returns `rulesStatus: "fresh"` when an active, unexpired manifest
   exists, otherwise `"stale"`.
+- `find({includeSnapshots: true})` merges verified records as read-only items
+  with `source: "snapshot"` and namespace `verified-baseline`. Local items are
+  `source: "local"`. Snapshot records never enter the `memories` table.
+- Snapshot items support type, tag, namespace and text filtering; text matching
+  is a case-insensitive substring over key/type/data because snapshot search is
+  not part of the local FTS table.
 - `GET /v1/snapshots/active` (bearer token and Host checks required) returns the
   active manifest and all verified records without a node.
-- `includeSnapshots: true` is still rejected with
-  `SNAPSHOT_MERGE_NOT_AVAILABLE`; the route above is the supported read path for
-  this slice.
 
 ### Storage
 
@@ -98,25 +105,19 @@ Migration 2 adds:
 | `cargo clippy --workspace --all-targets -- -D warnings` | PASS |
 | `cargo test --workspace` | PASS — 55 tests |
 | `cargo build --release --workspace` | PASS |
-| `npm --prefix sdks/ts run test:snapshot` | PASS — 9 checks |
+| `npm --prefix sdks/ts run test:snapshot` | PASS — 12 checks |
 
-Snapshot integration covers keygen, sign, verify, apply, status, the live
-daemon `rulesStatus`, the active-records route, tamper rejection, expiry
-rejection and version rollback rejection.
+Snapshot integration covers keygen, sign, verify, apply, status, merged
+`find` results, the live daemon `rulesStatus`, the active-records route, tamper
+rejection, expiry rejection, version rollback rejection, key append/rotation and
+revocation of old bundles.
 
 ## Not done yet
-
-- Merging snapshot records into `find` results (`includeSnapshots`).
-- Key rotation workflow beyond manually editing the pinned registry; revocation
-  is enforced but no rotation command exists.
 - Snapshot delta bundles (deferred to v1.1).
 - HTTPS node transport and the live kill/restart publish test.
 
 ## Next
 
-1. Merge verified snapshot records into `find` or expose a typed baseline API
-   for Axiom.
-2. Add a key-rotation command and registry status output.
-3. Finish Phase 1/3 operational acceptance: HTTPS node transport and live
+1. Finish Phase 1/3 operational acceptance: HTTPS node transport and live
    kill/restart publish audit.
-4. Windows packaging and release pipeline.
+2. Windows packaging and release pipeline.

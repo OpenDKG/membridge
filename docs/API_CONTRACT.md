@@ -53,9 +53,11 @@ const result = await mem.find({
 `text` is sanitized into quoted FTS5 terms. If it contains no searchable run,
 the daemon ignores the text filter rather than sending an empty `MATCH`.
 `rulesStatus` is `"fresh"` when an active, unexpired signed snapshot is applied;
-otherwise it is `"stale"`. `includeSnapshots: true` is still rejected with
-`SNAPSHOT_MERGE_NOT_AVAILABLE`; this slice exposes verified records through
-`GET /v1/snapshots/active` instead of merging them into `items`.
+otherwise it is `"stale"`. `includeSnapshots: true` merges verified snapshot
+records into `items` with `source: "snapshot"` and namespace
+`verified-baseline`; local records use `source: "local"`. Snapshot records are
+read-only and never enter the memories table. `GET /v1/snapshots/active` remains
+available for direct manifest/record access.
 
 ## 3. `share`
 
@@ -139,7 +141,10 @@ Snapshots are verified and applied offline; no node is involved.
 
 ```powershell
 membridge-sign keygen --key-id curator-2026-01 --out curator.pk8 --registry-out registry.json
+membridge-sign keygen --key-id curator-2026-02 --out curator-2.pk8 --registry registry.json
 membridge-sign sign --key curator.pk8 --key-id curator-2026-01 --version 1 --records rules.json --out rules.mbsnap
+membridge-sign registry --registry registry.json status
+membridge-sign registry --registry registry.json revoke --key-id curator-2026-01
 membridged snapshot verify --bundle rules.mbsnap --keys registry.json
 membridged snapshot apply --bundle rules.mbsnap --keys registry.json
 membridged snapshot status

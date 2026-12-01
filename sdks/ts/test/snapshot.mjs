@@ -234,6 +234,13 @@ async function main() {
     const page = await client.find({ limit: 5 });
     assert.equal(page.rulesStatus, "fresh");
 
+    const merged = await client.find({ includeSnapshots: true, limit: 10 });
+    assert.equal(merged.total, 2);
+    assert.equal(merged.items.length, 2);
+    assert.ok(merged.items.every((item) => item.source === "snapshot"));
+    assert.equal(merged.items[0].namespace, "verified-baseline");
+    pass("find merges verified snapshot records as read-only items");
+
     const activeResponse = await fetch(`${daemon.baseUrl}/v1/snapshots/active`, {
       headers: { Authorization: `Bearer ${daemon.token}` },
     });
@@ -314,6 +321,43 @@ async function main() {
     assert.notEqual(rollbackResult.code, 0);
     assert.match(rollbackResult.stderr, /not newer|rollback/i);
     pass("a non-increasing snapshot version is rejected");
+
+    const nextKey = path.join(work, "curator-next.pk8");
+    await run(signBinary, [
+      "keygen",
+      "--key-id",
+      "curator-next",
+      "--out",
+      nextKey,
+      "--registry",
+      registryFile,
+    ]);
+    const registryStatus = await run(signBinary, [
+      "registry",
+      "--registry",
+      registryFile,
+      "status",
+    ]);
+    assert.match(registryStatus.stdout, /curator-test active/);
+    assert.match(registryStatus.stdout, /curator-next active/);
+    pass("keygen appends a rotated key to the registry");
+
+    await run(signBinary, [
+      "registry",
+      "--registry",
+      registryFile,
+      "revoke",
+      "--key-id",
+      "curator-test",
+    ]);
+    const revoked = await run(
+      daemonBinary,
+      ["snapshot", "verify", "--bundle", bundleFile, "--keys", registryFile],
+      { allowFailure: true },
+    );
+    assert.notEqual(revoked.code, 0);
+    assert.match(revoked.stderr, /revoked/i);
+    pass("a revoked curator key cannot verify its old bundles");
 
     console.log(`Snapshot integration: ${checks} checks passed`);
   } finally {

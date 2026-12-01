@@ -18,8 +18,9 @@ reports the UAL returned by the node. A live publish through `membridged`
 succeeded on Base Sepolia with UAL `.../41`.
 
 Phase 2 core is implemented: Ed25519-signed, gzip-compressed baseline snapshots
-with a pinned key registry, anti-rollback, expiry freshness, atomic apply and
-an offline `/v1/snapshots/active` read path.
+with a pinned key registry, key rotation/revocation, anti-rollback, expiry
+freshness, atomic apply, an offline `/v1/snapshots/active` read path and
+`find({includeSnapshots: true})` merge of read-only `source: "snapshot"` records.
 
 | Gate | Status |
 |---|---|

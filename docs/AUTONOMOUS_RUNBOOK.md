@@ -87,11 +87,9 @@ Landed in Phase 1 so far:
 
 Next priority order:
 
-1. **Baseline read path** — merge verified snapshot records into `find` or add a
-   typed baseline API for Axiom; key rotation commands.
-2. **HTTPS node transport**.
-3. **Live crash test** — kill/restart mid-publish and audit for duplicate KAs.
-4. **Packaging** — full local suite, Windows installer, release pipeline,
+1. **HTTPS node transport**.
+2. **Live crash test** — kill/restart mid-publish and audit for duplicate KAs.
+3. **Packaging** — full local suite, Windows installer, release pipeline,
    security docs.
 
 Acceptance for the local-first slice:

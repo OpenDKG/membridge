@@ -30,6 +30,45 @@ enum Command {
     Keygen(KeygenArgs),
     /// Sign a records JSON file into a compressed snapshot bundle.
     Sign(SignArgs),
+    /// Inspect or edit the pinned key registry.
+    Registry(RegistryArgs),
+}
+
+#[derive(Debug, Args)]
+struct RegistryArgs {
+    /// Pinned registry JSON file.
+    #[arg(long)]
+    registry: PathBuf,
+
+    #[command(subcommand)]
+    action: RegistryAction,
+}
+
+#[derive(Debug, Subcommand)]
+enum RegistryAction {
+    /// List pinned keys and revocation state.
+    Status,
+    /// Add or replace a public key.
+    Add(RegistryAddArgs),
+    /// Mark a key revoked.
+    Revoke(RegistryRevokeArgs),
+}
+
+#[derive(Debug, Args)]
+struct RegistryAddArgs {
+    #[arg(long)]
+    key_id: String,
+    #[arg(long)]
+    public_key: String,
+    /// Replace an existing key ID.
+    #[arg(long)]
+    force: bool,
+}
+
+#[derive(Debug, Args)]
+struct RegistryRevokeArgs {
+    #[arg(long)]
+    key_id: String,
 }
 
 #[derive(Debug, Args)]
@@ -42,9 +81,13 @@ struct KeygenArgs {
     #[arg(long)]
     out: PathBuf,
 
-    /// Optional registry JSON file containing the public key.
+    /// Optional new registry JSON file containing only the public key.
     #[arg(long)]
     registry_out: Option<PathBuf>,
+
+    /// Optional existing registry to append this public key to.
+    #[arg(long)]
+    registry: Option<PathBuf>,
 }
 
 #[derive(Debug, Args)]
@@ -92,6 +135,7 @@ fn run() -> Result<()> {
     match Cli::parse().command {
         Command::Keygen(args) => keygen(&args),
         Command::Sign(args) => sign(&args),
+        Command::Registry(args) => registry(&args),
     }
 }
 
@@ -103,27 +147,119 @@ fn keygen(args: &KeygenArgs) -> Result<()> {
     membridge::keystore::write_private_file_once(&args.out, private.as_slice())
         .context("write private key file")?;
 
-    let registry = KeyRegistry {
-        keys: vec![RegistryKey {
+    if args.registry_out.is_some() && args.registry.is_some() {
+        bail!("use either --registry-out or --registry, not both");
+    }
+    if let Some(path) = &args.registry {
+        let mut registry = load_registry(path)?;
+        if registry.key(&args.key_id).is_some() {
+            bail!("key id already exists in registry: {}", args.key_id);
+        }
+        registry.keys.push(RegistryKey {
             key_id: args.key_id.clone(),
             public_key: public.clone(),
             revoked: false,
-        }],
-    };
-    if let Some(path) = &args.registry_out {
-        fs::write(
-            path,
-            format!("{}\n", serde_json::to_string_pretty(&registry)?),
-        )
-        .with_context(|| format!("write registry {}", path.display()))?;
+        });
+        save_registry(path, &registry)?;
+    } else if let Some(path) = &args.registry_out {
+        let registry = KeyRegistry {
+            keys: vec![RegistryKey {
+                key_id: args.key_id.clone(),
+                public_key: public.clone(),
+                revoked: false,
+            }],
+        };
+        save_registry(path, &registry)?;
     }
 
     println!("key id: {}", args.key_id);
     println!("public key: {public}");
     println!("private key file: {}", args.out.display());
-    if let Some(path) = &args.registry_out {
+    if let Some(path) = &args.registry {
+        println!("registry file: {}", path.display());
+    } else if let Some(path) = &args.registry_out {
         println!("registry file: {}", path.display());
     }
+    Ok(())
+}
+
+fn registry(args: &RegistryArgs) -> Result<()> {
+    match &args.action {
+        RegistryAction::Status => {
+            let registry = load_registry(&args.registry)?;
+            if registry.keys.is_empty() {
+                println!("no keys");
+            }
+            for key in &registry.keys {
+                println!(
+                    "{} {} {}",
+                    key.key_id,
+                    if key.revoked { "revoked" } else { "active" },
+                    key.public_key
+                );
+            }
+            Ok(())
+        }
+        RegistryAction::Add(add) => {
+            if add.key_id.trim().is_empty() {
+                bail!("key id must not be empty");
+            }
+            let public = hex::decode(&add.public_key).context("public key is not hex")?;
+            if public.len() != 32 {
+                bail!("public key must be 32 bytes (64 hex characters)");
+            }
+            let mut registry = load_registry(&args.registry)?;
+            match registry
+                .keys
+                .iter_mut()
+                .find(|key| key.key_id == add.key_id)
+            {
+                Some(key) if add.force => {
+                    key.public_key = add.public_key.clone();
+                    key.revoked = false;
+                }
+                Some(_) => bail!("key id already exists; pass --force to replace"),
+                None => registry.keys.push(RegistryKey {
+                    key_id: add.key_id.clone(),
+                    public_key: add.public_key.clone(),
+                    revoked: false,
+                }),
+            }
+            save_registry(&args.registry, &registry)?;
+            println!("registry updated: {}", add.key_id);
+            Ok(())
+        }
+        RegistryAction::Revoke(revoke) => {
+            let mut registry = load_registry(&args.registry)?;
+            let key = registry
+                .keys
+                .iter_mut()
+                .find(|key| key.key_id == revoke.key_id)
+                .with_context(|| format!("unknown key id {}", revoke.key_id))?;
+            key.revoked = true;
+            save_registry(&args.registry, &registry)?;
+            println!("revoked: {}", revoke.key_id);
+            Ok(())
+        }
+    }
+}
+
+fn load_registry(path: &Path) -> Result<KeyRegistry> {
+    if !path.exists() {
+        return Ok(KeyRegistry::default());
+    }
+    let bytes = fs::read(path).with_context(|| format!("read {}", path.display()))?;
+    KeyRegistry::from_json(&bytes).context("parse key registry")
+}
+
+fn save_registry(path: &Path, registry: &KeyRegistry) -> Result<()> {
+    let temp = path.with_extension(format!("tmp-{}", std::process::id()));
+    fs::write(
+        &temp,
+        format!("{}\n", serde_json::to_string_pretty(registry)?),
+    )
+    .with_context(|| format!("write {}", temp.display()))?;
+    fs::rename(&temp, path).with_context(|| format!("replace {}", path.display()))?;
     Ok(())
 }
 
