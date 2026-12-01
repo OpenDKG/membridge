@@ -15,7 +15,9 @@ use rand::RngCore;
 use thiserror::Error;
 use zeroize::Zeroizing;
 
-use crate::dpapi::{self, DpapiError};
+#[cfg(windows)]
+use crate::dpapi;
+use crate::dpapi::DpapiError;
 use crate::ids;
 
 const PASSPHRASE_MAGIC: &[u8; 5] = b"MBRK1";
@@ -488,9 +490,11 @@ mod tests {
     use std::fs;
 
     use super::{
-        Paths, create_session_token, export_recovery, load_or_create_key, read_recovery_file,
-        read_token, restore_recovery, unwrap_key_with_passphrase, wrap_key_with_passphrase,
+        Paths, create_session_token, read_recovery_file, read_token, unwrap_key_with_passphrase,
+        wrap_key_with_passphrase,
     };
+    #[cfg(windows)]
+    use super::{export_recovery, load_or_create_key, restore_recovery};
     use crate::ids;
 
     fn temp_paths() -> Paths {
