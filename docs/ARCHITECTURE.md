@@ -50,7 +50,7 @@ Core tables (Phase 1):
 - `memories_fts` (FTS5 external content + triggers)
 - `outbox_jobs` with a frozen JSON-LD payload and step-level remote stage
 - `audit_events`
-- `snapshot_manifests` and `snapshot_records` (planned in Phase 2)
+- `snapshot_manifests` and `snapshot_records` (signed, atomic, anti-rollback)
 
 A local record defaults to `visibility: "local"`. It leaves the machine only
 through an explicit `share()` or `publish()`.
@@ -80,8 +80,10 @@ conflict on retry is resolved from node history, never by minting again.
 - **The DKG node** is trusted only through its public HTTP API. Internal graph
   URIs and `_meta` schemas are not coupled.
 - **Snapshot bundles** are data, never code. They require a pinned curator
-  signature, monotonic anti-rollback version, size/decompression caps, atomic
-  apply, and expiry tracking.
+  Ed25519 signature over RFC 8785 canonical JSON, monotonic anti-rollback
+  version, 8 MiB/32 MiB compressed/decompressed caps, atomic apply, and
+  expiry/freshness tracking. Verified records are readable offline through
+  `/v1/snapshots/active`.
 - **The local OS user** is trusted while the daemon runs. DPAPI protects data
   at rest, not an active malware process in the same session.
 

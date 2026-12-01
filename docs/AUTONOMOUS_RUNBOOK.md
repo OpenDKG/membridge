@@ -14,7 +14,8 @@ verified, so both Phase 0 gates are green.
 - Phase 1 acceptance is green: store, daemon, outbox worker, SDK, export, MCP,
   key recovery and cold-start budget. A live publish through `membridged`
   succeeded with UAL `.../41`.
-- Phase 2 signed baseline snapshots is the next milestone.
+- Phase 2 core is implemented: signed gzip snapshots, pinned key registry,
+  anti-rollback, expiry freshness, atomic apply and `/v1/snapshots/active`.
 - Issue `OpenDKG/membridge#5` is resolved and closed.
 - Repository: `D:\Websites\Software\DKG Edge Lite`, branch `main`.
 
@@ -86,8 +87,8 @@ Landed in Phase 1 so far:
 
 Next priority order:
 
-1. **Signed baseline snapshots** — Phase 2 signing CLI, key rotation,
-   anti-rollback, atomic apply.
+1. **Baseline read path** — merge verified snapshot records into `find` or add a
+   typed baseline API for Axiom; key rotation commands.
 2. **HTTPS node transport**.
 3. **Live crash test** — kill/restart mid-publish and audit for duplicate KAs.
 4. **Packaging** — full local suite, Windows installer, release pipeline,

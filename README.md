@@ -15,8 +15,11 @@ daemon, the durable outbox worker, offline export, the real TypeScript SDK and
 the five-tool MCP stdio adapter. The daemon works without a funded DKG node;
 with a funded node, the worker executes the verified publish sequence and only
 reports the UAL returned by the node. A live publish through `membridged`
-succeeded on Base Sepolia with UAL `.../41`. Next milestone: signed baseline
-snapshots.
+succeeded on Base Sepolia with UAL `.../41`.
+
+Phase 2 core is implemented: Ed25519-signed, gzip-compressed baseline snapshots
+with a pinned key registry, anti-rollback, expiry freshness, atomic apply and
+an offline `/v1/snapshots/active` read path.
 
 | Gate | Status |
 |---|---|
@@ -54,6 +57,8 @@ EIP-712 signing, publish relay, auto-updater.
 - [MCP adapter](docs/MCP.md)
 - [DKG V10 compatibility](docs/DKG_V10_COMPAT.md)
 - [Phase 0 report](docs/PHASE_0_REPORT.md)
+- [Phase 1 report](docs/PHASE_1_REPORT.md)
+- [Phase 2 report](docs/PHASE_2_REPORT.md)
 - [Phase 0 verification plan](docs/PHASE_0_TEST_PLAN.md)
 
 ## Repository layout
@@ -110,6 +115,7 @@ npm --prefix sdks/ts run build
 npm --prefix sdks/ts run test:integration
 npm --prefix sdks/ts run test:mcp
 npm --prefix sdks/ts run test:worker
+npm --prefix sdks/ts run test:snapshot
 ```
 
 Full local verification, including the Gate 0.2 spike:

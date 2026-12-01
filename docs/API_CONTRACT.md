@@ -52,9 +52,10 @@ const result = await mem.find({
 
 `text` is sanitized into quoted FTS5 terms. If it contains no searchable run,
 the daemon ignores the text filter rather than sending an empty `MATCH`.
-`includeSnapshots: true` is rejected with `SNAPSHOTS_NOT_AVAILABLE` until the
-baseline verifier lands. Until then `rulesStatus` is always `"stale"`; the
-daemon does not claim fresh verified rules.
+`rulesStatus` is `"fresh"` when an active, unexpired signed snapshot is applied;
+otherwise it is `"stale"`. `includeSnapshots: true` is still rejected with
+`SNAPSHOT_MERGE_NOT_AVAILABLE`; this slice exposes verified records through
+`GET /v1/snapshots/active` instead of merging them into `items`.
 
 ## 3. `share`
 
@@ -132,6 +133,23 @@ Statuses: `queued | running | polling | blocked | succeeded | failed`.
 A failed or blocked job carries a structured `errorCode` and a retryable flag;
 it never returns a bare string.
 
+## Signed baseline snapshots (not a sixth call)
+
+Snapshots are verified and applied offline; no node is involved.
+
+```powershell
+membridge-sign keygen --key-id curator-2026-01 --out curator.pk8 --registry-out registry.json
+membridge-sign sign --key curator.pk8 --key-id curator-2026-01 --version 1 --records rules.json --out rules.mbsnap
+membridged snapshot verify --bundle rules.mbsnap --keys registry.json
+membridged snapshot apply --bundle rules.mbsnap --keys registry.json
+membridged snapshot status
+```
+
+`GET /v1/snapshots/active` returns `{manifest, records, rulesStatus}` for the
+active verified bundle. It requires the same bearer token and Host checks as
+the five contract routes. A tampered, expired, unknown-key or rollback bundle
+is rejected before the store changes. See [PHASE_2_REPORT.md](PHASE_2_REPORT.md).
+
 ## Local export (not a sixth call)
 
 Export is a CLI operation, not part of the five-call HTTP contract:
@@ -170,5 +188,6 @@ Setup, token discovery and error shapes are in [MCP.md](MCP.md).
 - A blocked job is not a success and carries no UAL.
 - A successful publish records only the node-returned UAL; a duplicate publish
   on retry is resolved from node history, not by minting again.
+- Snapshot records are read-only and never enter the user's `memories` table.
 - Visibility is a tier marker, not an access-control system.
 - The SDK is HTTP-only: no native addons, no SQLite access, no wallet keys.

@@ -42,10 +42,11 @@ operate a public relay in v1.0.
 9. **Node-signed custody is explicit.** v1.0 uses the configured node's signing
    key. A local/self-hosted node preserves self-custody; a third-party node
    delegates signing custody. Documentation must say this plainly.
-10. **Snapshots are signed data.** Require a pinned `key_id` registry with
-    rotation/revocation, anti-rollback on a monotonic version, strict
-    compressed/decompressed size caps, atomic staging, and `issued_at` /
-    `expires_at` checks.
+10. **Snapshots are signed data.** Ed25519 verifies the RFC 8785 canonical
+    manifest plus records against a pinned `key_id` registry. Revocation,
+    monotonic anti-rollback, 8 MiB/32 MiB compressed/decompressed caps, atomic
+    apply, and `issued_at` / `expires_at` checks are enforced. Curator private
+    keys are written with the current-user DACL and never printed.
 
 ## Privacy mapping
 
