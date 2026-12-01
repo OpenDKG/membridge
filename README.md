@@ -72,6 +72,7 @@ snapshots and Linux passphrase fallback v1.1 slices are implemented.
 - [Phase 1 report](docs/PHASE_1_REPORT.md)
 - [Phase 2 report](docs/PHASE_2_REPORT.md)
 - [Windows release and packaging](docs/RELEASE.md)
+- [Code signing policy](docs/CODE_SIGNING.md)
 - [Axiom integration handoff](docs/AXIOM_INTEGRATION.md)
 - [Client-side EIP-712 signing](docs/CLIENT_SIGNING.md)
 - [Linux build and passphrase key](docs/LINUX.md)
@@ -165,6 +166,23 @@ Full local verification, including the Gate 0.2 spike:
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/verify.ps1
 ```
+
+## Code signing policy
+
+Free code signing provided by SignPath.io, certificate by SignPath Foundation.
+Windows release artifacts are built on GitHub-hosted runners and signed through
+SignPath after manual approval. The application is pending; until it is
+accepted, releases are unsigned and `SHA256SUMS.txt` plus the Ed25519 update
+manifest are the integrity baseline. See
+[docs/CODE_SIGNING.md](docs/CODE_SIGNING.md) for the team roles, signing flow
+and current status.
+
+## Privacy
+
+membridge is local-first and sends no telemetry. It contacts the loopback daemon,
+the DKG node URL you configure when you invoke `share` or `publish`, and any
+snapshot or update source you explicitly configure. It does not transfer
+information to other networked systems unless you request it.
 
 ## Compatibility and naming
 

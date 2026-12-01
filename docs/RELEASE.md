@@ -175,7 +175,9 @@ Signing with the certificate in the Windows store (USB token or HSM):
 ## GitHub release workflow
 
 `.github/workflows/release.yml` runs on `v*` tags or manual dispatch. It runs
-the local checks, packages the Windows artifact, and creates a GitHub release.
+the local checks, packages the Windows artifact and MSI, creates a GitHub
+release, and (for a public repository) attaches GitHub build provenance
+attestations to the zip, MSI, manifest and checksum file.
 If the repository secret `RELEASE_MANIFEST_KEY_BASE64` is set, the manifest is
 signed with that Ed25519 key; `RELEASE_MANIFEST_KEY_ID` names it. Without the
 secret, the release is explicitly unsigned.
@@ -188,6 +190,13 @@ runner, and a cloud service needs its own signing step. `WINDOWS_TIMESTAMP_URL`
 (a repository variable) overrides the default DigiCert timestamp URL. Without
 the secrets, the release is explicitly unsigned and should be treated as a
 development artifact.
+
+When the repository is public, release artifacts carry GitHub build provenance.
+Verify a downloaded file with:
+
+```powershell
+gh attestation verify artifacts\release\membridge-0.1.0-win-x64.zip --repo OpenDKG/membridge
+```
 
 ## Install from a package
 

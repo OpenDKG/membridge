@@ -166,7 +166,8 @@ Setup and tool schemas: [MCP.md](MCP.md).
   thumbprint form reads a token/HSM certificate from the Windows store, which is
   the only option for new publicly trusted code-signing certificates.
 - `.github/workflows/release.yml` runs the full local suite on `v*` tags or
-  manual dispatch, uploads the zip/manifest/sums and creates a GitHub release.
+  manual dispatch, uploads the zip, MSI, manifest and sums, creates a GitHub
+  release, and attaches GitHub build provenance for public repositories.
   Optional secrets provide the manifest key and Authenticode PFX.
 - `scripts/install.ps1` performs a current-user install without copying the
   database, token or key.

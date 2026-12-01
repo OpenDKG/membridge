@@ -12,6 +12,8 @@ on:
 
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 
 jobs:
   windows:
@@ -98,16 +100,47 @@ jobs:
           }
           & ./scripts/package.ps1 @params
 
+      - name: Install WiX Toolset
+        run: choco install wixtoolset --version=3.14.1.20250415 -y --no-progress
+
+      - name: Build MSI
+        shell: pwsh
+        env:
+          AUTHENTICODE_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+          WINDOWS_TIMESTAMP_URL: ${{ vars.WINDOWS_TIMESTAMP_URL }}
+        run: |
+          $wix = Join-Path ${env:ProgramFiles(x86)} 'WiX Toolset v3.14\bin'
+          $params = @{ Version = $env:VERSION; WixBin = $wix }
+          if ($env:AUTHENTICODE_PFX) {
+              $params.AuthenticodePfx = $env:AUTHENTICODE_PFX
+              $params.AuthenticodePassword = $env:AUTHENTICODE_PASSWORD
+              if ($env:WINDOWS_TIMESTAMP_URL) {
+                  $params.TimestampUrl = $env:WINDOWS_TIMESTAMP_URL
+              }
+          }
+          & ./scripts/msi.ps1 @params
+
       - name: Upload package
         uses: actions/upload-artifact@v4
         with:
           name: membridge-${{ env.VERSION }}-win-x64
           path: |
             artifacts/release/*.zip
+            artifacts/release/*.msi
             artifacts/release/membridge-*-win-x64/update-manifest.json
             artifacts/release/membridge-*-win-x64/update-manifest.sig
             artifacts/release/membridge-*-win-x64/SHA256SUMS.txt
           if-no-files-found: error
+
+      - name: Attest build provenance
+        if: ${{ !github.event.repository.private }}
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            artifacts/release/*.zip
+            artifacts/release/*.msi
+            artifacts/release/membridge-*-win-x64/update-manifest.json
+            artifacts/release/membridge-*-win-x64/SHA256SUMS.txt
 
       - name: Create GitHub release
         if: github.ref_type == 'tag'
@@ -116,7 +149,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $files = Get-ChildItem artifacts/release -Recurse -File |
-              Where-Object { $_.Name -match '\.zip$|update-manifest\.json$|update-manifest\.sig$|SHA256SUMS\.txt$' } |
+              Where-Object { $_.Name -match '\.zip$|\.msi$|update-manifest\.json$|update-manifest\.sig$|SHA256SUMS\.txt$' } |
               ForEach-Object { $_.FullName }
           gh release create '${{ github.ref_name }}' @files `
               --title "membridge $env:VERSION" `
