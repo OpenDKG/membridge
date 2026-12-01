@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "check": "v10_public_rdfc_blank_node_merkle_parity",
+  "run_at": "2026-12-01T14:20:22.528Z",
+  "node": {
+    "version": "10.1.3",
+    "network": "base:84532"
+  },
+  "context_graph": "membridge-conformance",
+  "draft_name": "blank-1796141222528",
+  "draft_discarded": true,
+  "quads": [
+    {
+      "subject": "_:a",
+      "predicate": "https://schema.org/name",
+      "object": "\"blank node\""
+    },
+    {
+      "subject": "_:a",
+      "predicate": "https://schema.org/knows",
+      "object": "_:b"
+    },
+    {
+      "subject": "_:b",
+      "predicate": "https://schema.org/name",
+      "object": "\"other node\""
+    }
+  ],
+  "node_merkle_root": "0x262fc87daa06de81b28f49940e67d1f9b901e35abff8b0c5e55bb0a35d53c823",
+  "local_merkle_root": "0x262fc87daa06de81b28f49940e67d1f9b901e35abff8b0c5e55bb0a35d53c823",
+  "leaf_count": 3,
+  "match": true
+}

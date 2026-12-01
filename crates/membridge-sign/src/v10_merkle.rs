@@ -5,6 +5,11 @@
 //! public root to the no-private-data sentinel. It does not implement RDFC-1.0
 //! blank-node canonicalization or private sub-roots.
 
+use std::collections::HashMap;
+use std::io::Cursor;
+
+use oxrdf::Dataset;
+use oxttl::NQuadsParser;
 use serde::Deserialize;
 use thiserror::Error;
 use tiny_keccak::{Hasher, Keccak};
@@ -16,6 +21,9 @@ pub enum MerkleError {
 
     #[error("at least one quad is required")]
     Empty,
+
+    #[error("RDF blank-node canonicalization failed: {0}")]
+    Rdf(String),
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -45,7 +53,8 @@ pub fn commit_with_private(
     if quads.is_empty() {
         return Err(MerkleError::Empty);
     }
-    let public_leaves: Vec<[u8; 32]> = quads.iter().map(leaf).collect();
+    let canonical_quads = canonicalize_blank_nodes(quads)?;
+    let public_leaves: Vec<[u8; 32]> = canonical_quads.iter().map(leaf).collect();
     let (public_root, leaf_count) = tree_root(public_leaves);
     let private_data_hash = if private_roots.is_empty() {
         keccak(b"DKG_NO_PRIVATE_DATA_V10")
@@ -80,6 +89,61 @@ fn tree_root(mut leaves: Vec<[u8; 32]>) -> ([u8; 32], usize) {
         leaves = next;
     }
     (leaves[0], leaf_count)
+}
+
+fn canonicalize_blank_nodes(quads: &[Quad]) -> Result<Vec<Quad>, MerkleError> {
+    let has_blank = quads.iter().any(|quad| {
+        quad.subject.starts_with("_:")
+            || quad.object.starts_with("_:")
+            || quad.predicate.starts_with("_:")
+    });
+    if !has_blank {
+        return Ok(quads.to_vec());
+    }
+
+    let nquads = quads
+        .iter()
+        .map(|quad| {
+            format!(
+                "{} {} {} .\n",
+                format_term(&quad.subject),
+                format_term(&quad.predicate),
+                format_term(&quad.object)
+            )
+        })
+        .collect::<String>();
+    let parsed = NQuadsParser::new().for_reader(Cursor::new(nquads.into_bytes()));
+    let dataset = Dataset::from_iter(
+        parsed
+            .map(|quad| quad.map_err(|error| MerkleError::Rdf(error.to_string())))
+            .collect::<Result<Vec<_>, _>>()?,
+    );
+    let mapping: HashMap<String, String> =
+        rdf_canon::issue(&dataset).map_err(|error| MerkleError::Rdf(error.to_string()))?;
+
+    let replace = |term: &str| -> Result<String, MerkleError> {
+        if !term.starts_with("_:") {
+            return Ok(term.to_owned());
+        }
+        let label = &term[2..];
+        let canonical = mapping
+            .get(label)
+            .or_else(|| mapping.get(term))
+            .ok_or_else(|| MerkleError::Rdf(format!("no canonical id for {term}")))?;
+        let canonical = canonical.trim_start_matches("_:");
+        Ok(format!("urn:dkg:ka-skolem:{canonical}"))
+    };
+
+    quads
+        .iter()
+        .map(|quad| {
+            Ok(Quad {
+                subject: replace(&quad.subject)?,
+                predicate: replace(&quad.predicate)?,
+                object: replace(&quad.object)?,
+            })
+        })
+        .collect()
 }
 
 fn leaf(quad: &Quad) -> [u8; 32] {
@@ -157,6 +221,33 @@ mod tests {
             "0x6f54ce3ec03bf43a0813c690e093ed06215b94d61888590480b7b40acc44572b"
         );
         assert_eq!(commitment.leaf_count, 1);
+    }
+
+    #[test]
+    fn canonicalizes_blank_nodes_like_v10() {
+        let quads = vec![
+            Quad {
+                subject: "_:a".to_owned(),
+                predicate: "https://schema.org/name".to_owned(),
+                object: "\"blank node\"".to_owned(),
+            },
+            Quad {
+                subject: "_:a".to_owned(),
+                predicate: "https://schema.org/knows".to_owned(),
+                object: "_:b".to_owned(),
+            },
+            Quad {
+                subject: "_:b".to_owned(),
+                predicate: "https://schema.org/name".to_owned(),
+                object: "\"other node\"".to_owned(),
+            },
+        ];
+        let commitment = commit(&quads).unwrap();
+        assert_eq!(
+            commitment.root,
+            "0x262fc87daa06de81b28f49940e67d1f9b901e35abff8b0c5e55bb0a35d53c823"
+        );
+        assert_eq!(commitment.leaf_count, 3);
     }
 
     #[test]

@@ -18,6 +18,9 @@ clap.workspace = true
 hex.workspace = true
 k256 = { version = "0.13", features = ["ecdsa"] }
 membridge = { package = "membridged", path = "../membridged" }
+oxrdf = "0.2"
+oxttl = "0.1"
+rdf-canon = "0.15"
 ring.workspace = true
 serde.workspace = true
 serde_json.workspace = true
