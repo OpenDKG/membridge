@@ -121,7 +121,11 @@ Measure release startup to authenticated health and check local readiness:
 ```powershell
 node scripts/cold-start.mjs 500
 target\release\membridged.exe doctor --data-dir "$env:LOCALAPPDATA\membridge"
+target\release\membridged.exe backup --data-dir "$env:LOCALAPPDATA\membridge" --out D:\backup\membridge.db
 ```
+
+The backup is the encrypted database after a WAL checkpoint; the DPAPI key or
+recovery artifact is still required to open it.
 
 ## Build
 

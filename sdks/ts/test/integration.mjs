@@ -444,6 +444,12 @@ async function exportFlow() {
     );
     pass("doctor reports a healthy local store");
 
+    const backupFile = path.join(daemon.dataDir, "backup.db");
+    await runCli(["backup", "--data-dir", daemon.dataDir, "--out", backupFile]);
+    const header = fs.readFileSync(backupFile).subarray(0, 16).toString("ascii");
+    assert.notEqual(header, "SQLite format 3\u0000");
+    pass("backup copies an encrypted database");
+
     const nquads = await runCli([
       "export",
       "--data-dir",

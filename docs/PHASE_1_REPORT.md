@@ -204,13 +204,14 @@ Run on Windows 11 MSVC on 2026-12-01:
 | `cargo test --workspace` | PASS — 50 tests, including raw HTTP boundary, 10 concurrent clients, worker state-machine and key-recovery tests |
 | `cargo build --release --workspace` | PASS |
 | `npm --prefix sdks/ts run build` | PASS |
-| `npm --prefix sdks/ts run test:integration` | PASS — 21 checks |
+| `npm --prefix sdks/ts run test:integration` | PASS — 22 checks |
 | `npm --prefix sdks/ts run test:mcp` | PASS — 10 checks |
 | `npm --prefix sdks/ts run test:worker` | PASS — 6 checks, including write-failure resume |
 | `node scripts/cold-start.mjs 500` | PASS — 190 ms release cold start to authenticated health on repeat runs (1,011 ms for the first execution after a fresh build while Windows scanned the new binary) |
 | `scripts/package.ps1` + `membridge-sign verify-json` | PASS — zip/SHA256SUMS/manifest produced; Ed25519 manifest signature verified |
 | `scripts/install.ps1` | PASS — current-user install to a temp directory, no key/token copied |
 | `membridged doctor` | PASS — key/store/schema/token/snapshot/node checks on a fresh data dir |
+| `membridged backup` | PASS — encrypted copy after WAL checkpoint; header is not plaintext and opens with the same key |
 | `python -m unittest discover -s tests -v` (sdks/py) | PASS — 6 real-daemon checks |
 
 The integration suites use small mock node servers only to exercise readiness

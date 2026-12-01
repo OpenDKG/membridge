@@ -1080,6 +1080,13 @@ impl Database {
         Ok(())
     }
 
+    /// Flush the WAL so the encrypted database file is self-contained.
+    pub fn checkpoint(&self) -> Result<(), DbError> {
+        self.store
+            .query_rows("PRAGMA wal_checkpoint(TRUNCATE)", &[])?;
+        Ok(())
+    }
+
     /// Current applied schema version.
     pub fn schema_version(&self) -> Result<i64, DbError> {
         Ok(self.store.query_i64(

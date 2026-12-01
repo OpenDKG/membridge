@@ -49,6 +49,19 @@ enum Command {
     Snapshot(SnapshotArgs),
     /// Check local key, store, token, snapshot and optional node readiness.
     Doctor(DoctorArgs),
+    /// Copy the encrypted database after a WAL checkpoint.
+    Backup(BackupArgs),
+}
+
+#[derive(Debug, Args)]
+struct BackupArgs {
+    /// Data directory. Defaults to %LOCALAPPDATA%\membridge on Windows.
+    #[arg(long)]
+    data_dir: Option<PathBuf>,
+
+    /// Destination file. Must not already exist.
+    #[arg(long)]
+    out: PathBuf,
 }
 
 #[derive(Debug, Args)]
@@ -214,7 +227,25 @@ fn run() -> Result<()> {
         Command::Export(args) => export_memory(&args),
         Command::Snapshot(args) => snapshot(&args),
         Command::Doctor(args) => doctor(&args),
+        Command::Backup(args) => backup(&args),
     }
+}
+
+fn backup(args: &BackupArgs) -> Result<()> {
+    if args.out.exists() {
+        bail!("backup file already exists: {}", args.out.display());
+    }
+    let paths = Paths::resolve(args.data_dir.as_deref()).context("resolve data directory")?;
+    let key = keystore::load_or_create_key(&paths).context("open DPAPI database key")?;
+    {
+        let database = Database::open(&paths.db_path, &key).context("open encrypted store")?;
+        database.checkpoint().context("checkpoint WAL")?;
+    }
+    fs::copy(&paths.db_path, &args.out)
+        .with_context(|| format!("copy database to {}", args.out.display()))?;
+    println!("backup: {}", args.out.display());
+    println!("encrypted database copied after WAL checkpoint");
+    Ok(())
 }
 
 fn doctor(args: &DoctorArgs) -> Result<()> {

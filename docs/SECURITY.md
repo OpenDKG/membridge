@@ -68,6 +68,12 @@ printed. The signer is a generic EIP-712 primitive; it does not claim V10 RDF
 canonicalization or Merkle parity and must not be used for a DKG publish without
 matching the node's digest/schema.
 
+## Backup
+
+`membridged backup --out <file>` checkpoints WAL and copies the encrypted
+database file. The backup is ciphertext; the DPAPI key or a recovery artifact is
+still required to open it. The key is not embedded in the backup.
+
 ## Key recovery
 
 `membridged key-export-recovery --out <file>` writes an explicit recovery
