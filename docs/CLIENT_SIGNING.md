@@ -26,7 +26,17 @@ membridge-sign eip712-digest `
 membridge-sign v10-merkle `
   --quads quads.json `
   --expect 0x...
+
+membridge-sign eip712-sign-finalize `
+  --finalize finalize.json `
+  --key D:\offline\wallet.key `
+  --out finalize.sig
 ```
+
+`eip712-sign-finalize` rebuilds the V10 `AuthorAttestation` typed data directly
+from a `/wm/finalize` response (`merkleRoot`, `authorAddress`, `schemeVersion`,
+`chainId`, `kav10Address`, `kaUal` → `reservedKaId`) and refuses to sign when
+the key address does not match `authorAddress`.
 
 - The private key file contains 64 hex characters and is written once with the
   current-user DACL. It is never printed.
