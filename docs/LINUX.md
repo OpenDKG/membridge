@@ -65,8 +65,12 @@ passphrase backend on `auto` until `MEMBRIDGE_KEY_BACKEND` selects another one.
 
 ## CI
 
-The Linux job runs `cargo fmt`, `clippy`, `test`, a release build, and a
-passphrase-key smoke test that starts the daemon and checks authenticated
-`/v1/health`. The CI host has no D-Bus session, so the smoke test sets
-`MEMBRIDGE_PASSPHRASE` and exercises the fallback; Secret Service needs a manual
-desktop check. It does not run the Windows DPAPI or Windows packaging tests.
+The Linux job runs `cargo fmt`, `clippy`, `test`, a release build, and two key
+smoke tests that start the daemon and check authenticated `/v1/health`:
+
+- `scripts/secret-service-smoke.sh` runs inside `dbus-run-session` with
+  `gnome-keyring`, covering init/reopen, recovery restore, `doctor` and serve on
+  the Secret Service backend.
+- A passphrase-key smoke sets `MEMBRIDGE_PASSPHRASE` and covers the fallback.
+
+It does not run the Windows DPAPI or Windows packaging tests.

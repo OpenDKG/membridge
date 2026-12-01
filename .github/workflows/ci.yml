@@ -89,7 +89,7 @@ jobs:
           if-no-files-found: error
 
   linux:
-    name: Linux build and passphrase key smoke
+    name: Linux build and key backend smoke
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -133,6 +133,17 @@ jobs:
           curl -fsS -H "Host: 127.0.0.1:47193" -H "Authorization: Bearer $TOKEN" \
             http://127.0.0.1:47193/v1/health
           kill "$PID"
+
+      - name: Install Secret Service
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gnome-keyring
+
+      - name: Secret Service key smoke
+        run: |
+          set -euo pipefail
+          export DATA_DIR="$(mktemp -d)"
+          dbus-run-session -- bash scripts/secret-service-smoke.sh
 
   node:
     name: Conformance runner and TypeScript SDK
