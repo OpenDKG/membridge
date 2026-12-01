@@ -65,6 +65,18 @@ jobs:
         working-directory: sdks/ts
         run: npm run test:snapshot
 
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Python SDK tests
+        working-directory: sdks/py
+        shell: pwsh
+        run: |
+          $env:PYTHONPATH = 'src'
+          python -m unittest discover -s tests -v
+
       - name: Gate 0.2 spike
         run: cargo run --release --bin gate02 -- --work-dir artifacts/gate02
 

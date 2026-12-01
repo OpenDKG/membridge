@@ -8,6 +8,14 @@ dist/
 *.tsbuildinfo
 npm-debug.log*
 
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+sdks/py/build/
+sdks/py/dist/
+
 # Local runtime state
 *.db
 *.db-shm

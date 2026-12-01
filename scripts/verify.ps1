@@ -40,4 +40,16 @@ finally {
     Pop-Location
 }
 
+Write-Host '== Python SDK =='
+Push-Location sdks/py
+$previousPythonPath = $env:PYTHONPATH
+try {
+    $env:PYTHONPATH = 'src'
+    python -m unittest discover -s tests -v
+}
+finally {
+    $env:PYTHONPATH = $previousPythonPath
+    Pop-Location
+}
+
 Write-Host 'All local checks passed.'
