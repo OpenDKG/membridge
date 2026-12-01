@@ -87,6 +87,19 @@ target\release\membridged.exe export --id mb_01J... --format jsonld
 target\release\membridged.exe export --id mb_01J... --format nquads
 ```
 
+Explicit key recovery (store the artifact offline; it contains the database key):
+
+```powershell
+target\release\membridged.exe key-export-recovery --out D:\offline\membridge-recovery.key
+target\release\membridged.exe key-restore-recovery --from D:\offline\membridge-recovery.key
+```
+
+Measure release startup to authenticated health:
+
+```powershell
+node scripts/cold-start.mjs 500
+```
+
 ## Build
 
 ```powershell

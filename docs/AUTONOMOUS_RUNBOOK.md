@@ -86,7 +86,7 @@ Next priority order:
 
 1. **Signed baseline snapshots** — Phase 2 signing CLI, key rotation,
    anti-rollback, atomic apply.
-2. **Key recovery and transport** — `key export-recovery`, HTTPS node support.
+2. **HTTPS node transport**.
 3. **Live crash test** — kill/restart mid-publish and audit for duplicate KAs.
 4. **Packaging** — full local suite, Windows installer, release pipeline,
    security docs.

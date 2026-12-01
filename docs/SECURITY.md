@@ -61,11 +61,16 @@ client-side pre-flight guard, not a mutation of node policy.
 
 ## Key recovery
 
-`membridged key export-recovery` is a planned Phase 1 milestone; it requires an
-explicit operator action and writes a recovery artifact outside the database.
-It is not implemented in the first local-first slice. Losing the DPAPI-wrapped
-key before that CLI lands makes the database unrecoverable by design. There is
-no hidden escrow.
+`membridged key-export-recovery --out <file>` writes an explicit recovery
+artifact outside the database. It requires an operator action, refuses to
+overwrite an existing file, writes with the current-user DACL and never prints
+the key. The recovery file contains the raw database key, so it is as sensitive
+as the database and must be stored offline.
+
+`membridged key-restore-recovery --from <file>` re-wraps that key with DPAPI.
+`--force` is required to replace an existing key file and can make a database
+unreadable if it is the wrong key. Losing both the DPAPI key and every recovery
+artifact makes the database unrecoverable by design. There is no hidden escrow.
 
 ## Snapshot freshness
 

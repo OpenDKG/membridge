@@ -37,6 +37,12 @@ implementation without a funded node.
   database header read.
 - Key and session-token files are written with a current-user-only DACL
   (`D:P(A;;FA;;;OW)` on Windows).
+- Key recovery: `membridged key-export-recovery --out <file>` writes a
+  one-time recovery artifact with the current-user DACL and never prints the
+  key. `key-restore-recovery --from <file>` re-wraps the key with DPAPI. The
+  recovery file is as sensitive as the database and must be stored offline.
+- Cold-start script: `node scripts/cold-start.mjs 500` measures release startup
+  to an authenticated `/v1/health` response.
 
 ### 2. Loopback HTTP daemon
 
@@ -148,12 +154,13 @@ Run on Windows 11 MSVC on 2026-12-01:
 |---|---|
 | `cargo fmt --all -- --check` | PASS |
 | `cargo clippy --workspace --all-targets -- -D warnings` | PASS |
-| `cargo test --workspace` | PASS — 48 tests, including raw HTTP boundary, 10 concurrent clients and worker state-machine tests |
+| `cargo test --workspace` | PASS — 50 tests, including raw HTTP boundary, 10 concurrent clients, worker state-machine and key-recovery tests |
 | `cargo build --release --workspace` | PASS |
 | `npm --prefix sdks/ts run build` | PASS |
 | `npm --prefix sdks/ts run test:integration` | PASS — 20 checks |
 | `npm --prefix sdks/ts run test:mcp` | PASS — 10 checks |
 | `npm --prefix sdks/ts run test:worker` | PASS — 6 checks, including write-failure resume |
+| `node scripts/cold-start.mjs 500` | PASS — 190 ms release cold start to authenticated health on repeat runs (1,011 ms for the first execution after a fresh build while Windows scanned the new binary) |
 
 The integration suites use small mock node servers only to exercise readiness
 and worker state transitions (`funding_required`, `queued`, retry/resume). They
@@ -169,13 +176,12 @@ live outbox regression above used the real node.
 - **Baseline snapshots:** no snapshot tables or verifier yet; `find` reports
   `rulesStatus: "stale"` rather than claiming fresh rules.
 - **HTTPS node probing:** the bridge supports `http://` nodes only.
-- **Key export/recovery CLI.**
 - **Windows installer and signed release pipeline.**
 
 ## Next scheduled work
 
 1. Signed baseline snapshots: manifest signing, key registry, anti-rollback,
    atomic apply and expiry tracking.
-2. Key export/recovery CLI and HTTPS node support.
+2. HTTPS node support.
 3. Live kill/restart mid-publish test and duplicate-KA audit.
 4. Windows packaging and release pipeline.
