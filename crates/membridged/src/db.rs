@@ -122,6 +122,14 @@ impl ExpectedAccessPolicy {
             Self::Public => "public",
         }
     }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "private" => Some(Self::Private),
+            "public" => Some(Self::Public),
+            _ => None,
+        }
+    }
 }
 
 /// Errors from the production store.
@@ -212,6 +220,21 @@ pub struct NewJob {
 pub struct JobBlocker {
     pub code: &'static str,
     pub message: String,
+}
+
+/// A claimed outbox job handed to the worker.
+#[derive(Debug, Clone)]
+pub struct JobWork {
+    pub job_id: String,
+    pub memory_id: String,
+    pub operation: JobOperation,
+    pub context_graph_id: String,
+    pub expected_access_policy: Option<ExpectedAccessPolicy>,
+    pub publish_epochs: Option<i64>,
+    pub payload_jsonld: String,
+    pub remote_stage: String,
+    pub ual: Option<String>,
+    pub attempts: i64,
 }
 
 /// An outbox job as returned by `getJob`.
@@ -658,6 +681,173 @@ impl Database {
         }
     }
 
+    /// Claim the next queued or retryable job for the single worker.
+    pub fn claim_next_job(&self) -> Result<Option<JobWork>, DbError> {
+        let now = now_rfc3339();
+        let rows = self.store.query_rows(
+            "SELECT job_id, memory_id, operation, context_graph_id, expected_access_policy, \
+                    publish_epochs, payload_jsonld, remote_stage, ual, attempts \
+             FROM outbox_jobs \
+             WHERE status IN ('queued', 'blocked') \
+               AND (next_retry_at IS NULL OR next_retry_at <= ?1) \
+             ORDER BY created_at ASC LIMIT 1",
+            &[SqlValue::Text(&now)],
+        )?;
+        let Some(row) = rows.first() else {
+            return Ok(None);
+        };
+        let work = job_work_from_row(row)?;
+
+        let changed = self.store.execute(
+            "UPDATE outbox_jobs \
+             SET status = 'running', attempts = attempts + 1, next_retry_at = NULL, updated_at = ?2 \
+             WHERE job_id = ?1 AND status IN ('queued', 'blocked')",
+            &[SqlValue::Text(&work.job_id), SqlValue::Text(&now)],
+        )?;
+        if changed == 0 {
+            return Ok(None);
+        }
+        Ok(Some(work))
+    }
+
+    /// Persist a completed state-machine step before calling the next route.
+    pub fn update_job_stage(
+        &self,
+        job_id: &str,
+        stage: &str,
+        remote_asset_id: Option<&str>,
+    ) -> Result<(), DbError> {
+        self.store.execute(
+            "UPDATE outbox_jobs \
+             SET remote_stage = ?2, remote_asset_id = COALESCE(?3, remote_asset_id), \
+                 status = 'running', updated_at = ?4 \
+             WHERE job_id = ?1",
+            &[
+                SqlValue::Text(job_id),
+                SqlValue::Text(stage),
+                match remote_asset_id {
+                    Some(asset) => SqlValue::Text(asset),
+                    None => SqlValue::Null,
+                },
+                SqlValue::Text(&now_rfc3339()),
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Keep a job durable and retry it after `retry_after_secs`.
+    pub fn block_job(
+        &self,
+        job_id: &str,
+        code: &str,
+        message: &str,
+        retry_after_secs: u64,
+    ) -> Result<(), DbError> {
+        self.store.execute(
+            "UPDATE outbox_jobs \
+             SET status = 'blocked', error_code = ?2, error_message = ?3, retryable = 1, \
+                 next_retry_at = ?4, updated_at = ?5 \
+             WHERE job_id = ?1",
+            &[
+                SqlValue::Text(job_id),
+                SqlValue::Text(code),
+                SqlValue::Text(message),
+                SqlValue::Text(&crate::time::rfc3339_after_secs(retry_after_secs)),
+                SqlValue::Text(&now_rfc3339()),
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Mark a job failed without another automatic attempt.
+    pub fn fail_job(&self, job_id: &str, code: &str, message: &str) -> Result<(), DbError> {
+        self.store.execute(
+            "UPDATE outbox_jobs \
+             SET status = 'failed', error_code = ?2, error_message = ?3, retryable = 0, \
+                 next_retry_at = NULL, updated_at = ?4 \
+             WHERE job_id = ?1",
+            &[
+                SqlValue::Text(job_id),
+                SqlValue::Text(code),
+                SqlValue::Text(message),
+                SqlValue::Text(&now_rfc3339()),
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Mark a job succeeded and move the memory to its new tier.
+    pub fn complete_job(
+        &self,
+        job_id: &str,
+        ual: Option<&str>,
+        visibility: Visibility,
+    ) -> Result<(), DbError> {
+        let rows = self.store.query_rows(
+            "SELECT memory_id, context_graph_id, operation FROM outbox_jobs WHERE job_id = ?1",
+            &[SqlValue::Text(job_id)],
+        )?;
+        let row = rows
+            .first()
+            .ok_or_else(|| DbError::JobNotFound(job_id.to_owned()))?;
+        let memory_id = text_at(row, 0)?;
+        let context_graph_id = text_at(row, 1)?;
+        let operation = text_at(row, 2)?;
+        let now = now_rfc3339();
+        let audit_metadata = json!({
+            "jobId": job_id,
+            "operation": operation,
+            "visibility": visibility.as_str(),
+            "ual": ual,
+        })
+        .to_string();
+
+        self.store.transaction(|tx| {
+            tx.execute(
+                "UPDATE outbox_jobs \
+                 SET status = 'succeeded', remote_stage = 'completed', \
+                     ual = ?2, error_code = NULL, error_message = NULL, retryable = 0, \
+                     next_retry_at = NULL, updated_at = ?3 \
+                 WHERE job_id = ?1",
+                &[
+                    SqlValue::Text(job_id),
+                    match ual {
+                        Some(ual) => SqlValue::Text(ual),
+                        None => SqlValue::Null,
+                    },
+                    SqlValue::Text(&now),
+                ],
+            )?;
+            tx.execute(
+                "UPDATE memories \
+                 SET visibility = ?2, context_graph_id = ?3, ual = COALESCE(?4, ual), updated_at = ?5 \
+                 WHERE id = ?1",
+                &[
+                    SqlValue::Text(&memory_id),
+                    SqlValue::Text(visibility.as_str()),
+                    SqlValue::Text(&context_graph_id),
+                    match ual {
+                        Some(ual) => SqlValue::Text(ual),
+                        None => SqlValue::Null,
+                    },
+                    SqlValue::Text(&now),
+                ],
+            )?;
+            insert_audit(tx, "daemon", "job_completed", Some(job_id), &audit_metadata)?;
+            Ok(())
+        })?;
+        Ok(())
+    }
+
+    /// Reset jobs that were running when the process stopped.
+    pub fn requeue_running_jobs(&self) -> Result<usize, DbError> {
+        let changed = self.store.execute(
+            "UPDATE outbox_jobs SET status = 'queued', updated_at = ?1 WHERE status = 'running'",
+            &[SqlValue::Text(&now_rfc3339())],
+        )?;
+        Ok(changed)
+    }
+
     /// Append an audit event. Metadata must not contain secrets or memory data.
     pub fn record_audit(
         &self,
@@ -920,6 +1110,37 @@ fn job_from_row(row: &[Cell]) -> Result<JobRecord, DbError> {
             .unwrap_or(false),
         attempts: row.get(10).and_then(Cell::as_i64).unwrap_or(0),
         updated_at: text_at(row, 11)?,
+    })
+}
+
+fn job_work_from_row(row: &[Cell]) -> Result<JobWork, DbError> {
+    let operation = match row.get(2).and_then(Cell::as_str) {
+        Some("share") => JobOperation::Share,
+        Some("publish") => JobOperation::Publish,
+        _ => {
+            return Err(DbError::Invalid(
+                "stored job operation is invalid".to_owned(),
+            ));
+        }
+    };
+    let expected_access_policy = match optional_text_at(row, 4) {
+        Some(policy) => Some(ExpectedAccessPolicy::parse(&policy).ok_or_else(|| {
+            DbError::Invalid("stored expected access policy is invalid".to_owned())
+        })?),
+        None => None,
+    };
+
+    Ok(JobWork {
+        job_id: text_at(row, 0)?,
+        memory_id: text_at(row, 1)?,
+        operation,
+        context_graph_id: text_at(row, 3)?,
+        expected_access_policy,
+        publish_epochs: row.get(5).and_then(Cell::as_i64),
+        payload_jsonld: text_at(row, 6)?,
+        remote_stage: text_at(row, 7)?,
+        ual: optional_text_at(row, 8),
+        attempts: row.get(9).and_then(Cell::as_i64).unwrap_or(0),
     })
 }
 

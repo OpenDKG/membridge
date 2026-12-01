@@ -8,7 +8,7 @@ use std::fs;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -46,7 +46,7 @@ fn start_daemon() -> TestDaemon {
     let port = listener.local_addr().unwrap().port();
     let token = "a".repeat(64);
     let state = Arc::new(State::new(
-        database,
+        Arc::new(Mutex::new(database)),
         Zeroizing::new(token.clone()),
         port,
         NodeConfig::default(),

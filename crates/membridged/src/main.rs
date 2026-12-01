@@ -5,15 +5,18 @@ use std::io::Write;
 use std::net::TcpListener;
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand, ValueEnum};
+use membridge::bridge::HttpBridge;
 use membridge::daemon::{self, State};
 use membridge::db::Database;
 use membridge::export;
 use membridge::keystore::{self, Paths};
 use membridge::node::NodeConfig;
+use membridge::worker;
 use serde_json::json;
 
 #[derive(Debug, Parser)]
@@ -88,6 +91,14 @@ struct ServeArgs {
     /// Optional file containing the DKG node bearer token.
     #[arg(long)]
     node_token_file: Option<PathBuf>,
+
+    /// Outbox worker poll interval in milliseconds.
+    #[arg(long, default_value_t = 5_000)]
+    worker_interval_ms: u64,
+
+    /// Disable the background outbox worker.
+    #[arg(long)]
+    no_worker: bool,
 }
 
 fn main() -> ExitCode {
@@ -113,7 +124,14 @@ fn run() -> Result<()> {
 fn serve(args: ServeArgs) -> Result<()> {
     let paths = Paths::resolve(args.data_dir.as_deref()).context("resolve data directory")?;
     let key = keystore::load_or_create_key(&paths).context("open DPAPI database key")?;
-    let database = Database::open(&paths.db_path, &key).context("open encrypted store")?;
+    let database = Arc::new(Mutex::new(
+        Database::open(&paths.db_path, &key).context("open encrypted store")?,
+    ));
+    database
+        .lock()
+        .map_err(|_| anyhow::anyhow!("encrypted store lock is poisoned"))?
+        .requeue_running_jobs()
+        .context("recover interrupted outbox jobs")?;
     let token = keystore::create_session_token(&paths).context("create session token")?;
 
     let listener = TcpListener::bind(("127.0.0.1", args.port)).context("bind loopback listener")?;
@@ -124,12 +142,28 @@ fn serve(args: ServeArgs) -> Result<()> {
     let node = NodeConfig::new(args.node_url, args.node_token_file);
 
     write_session_file(&paths, port)?;
-    let state = Arc::new(State::new(database, token, port, node));
+    let state = Arc::new(State::new(Arc::clone(&database), token, port, node.clone()));
+
+    if !args.no_worker {
+        worker::spawn(
+            Arc::clone(&database),
+            Arc::new(HttpBridge::new(node)),
+            Duration::from_millis(args.worker_interval_ms.max(50)),
+        );
+    }
 
     println!("membridged {}", membridge::VERSION);
     println!("data dir: {}", paths.data_dir.display());
     println!("database: {}", paths.db_path.display());
     println!("token file: {}", paths.token_path.display());
+    println!(
+        "worker: {}",
+        if args.no_worker {
+            "disabled".to_owned()
+        } else {
+            format!("{} ms", args.worker_interval_ms.max(50))
+        }
+    );
     println!("listening: http://127.0.0.1:{port}");
     std::io::stdout().flush().ok();
 

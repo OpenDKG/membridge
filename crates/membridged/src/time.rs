@@ -15,6 +15,11 @@ pub fn now_rfc3339() -> String {
     rfc3339_from_unix_ms(now_unix_ms() as u64)
 }
 
+/// RFC 3339 timestamp `seconds` from now.
+pub fn rfc3339_after_secs(seconds: u64) -> String {
+    rfc3339_from_unix_ms(now_unix_ms() as u64 + seconds * 1_000)
+}
+
 /// Format a Unix millisecond timestamp as RFC 3339 UTC.
 pub fn rfc3339_from_unix_ms(unix_ms: u64) -> String {
     let seconds = (unix_ms / 1_000) as i64;

@@ -1,8 +1,9 @@
-//! Minimal read-only DKG node probe.
+//! Minimal DKG node HTTP client and readiness probe.
 //!
-//! This module only answers "is a funded node available for a queued job?".
-//! It never executes a publish, and it never claims success. The full
-//! create/write/finalize/share/publish worker is Phase 3 work.
+//! `check` answers "is a funded node available for a queued job?". `request`
+//! carries the verified create/write/finalize/share/publish calls used by the
+//! outbox worker. Neither function invents a UAL; success comes only from the
+//! node response.
 
 use std::fs;
 use std::io::{Read, Write};
@@ -16,8 +17,9 @@ use zeroize::Zeroizing;
 use crate::db::JobBlocker;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
-const IO_TIMEOUT: Duration = Duration::from_secs(5);
-const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
+const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
+const OPERATION_TIMEOUT: Duration = Duration::from_secs(300);
+const MAX_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 
 /// Node connection settings. An absent URL is a valid local-first state.
 #[derive(Debug, Clone, Default)]
@@ -32,6 +34,44 @@ impl NodeConfig {
             token_file.or_else(|| std::env::var_os("DKG_TOKEN_FILE").map(PathBuf::from));
         Self { url, token_file }
     }
+
+    pub fn is_configured(&self) -> bool {
+        self.url.is_some()
+    }
+}
+
+/// One node HTTP response, including non-2xx bodies for structured errors.
+#[derive(Debug, Clone)]
+pub struct NodeResponse {
+    pub status: u16,
+    pub body: Value,
+}
+
+/// Send one authenticated JSON request to the configured node.
+pub fn request(
+    config: &NodeConfig,
+    method: &str,
+    route: &str,
+    body: Option<&Value>,
+) -> Result<NodeResponse, String> {
+    let url = config
+        .url
+        .as_deref()
+        .ok_or_else(|| "no DKG node is configured".to_owned())?;
+    let url = HttpUrl::parse(url)?;
+    let token = match config.token_file.as_deref() {
+        Some(path) => Some(read_node_token(path)?),
+        None => None,
+    };
+    let (status, body) = send_json(
+        &url,
+        method,
+        route,
+        token.as_deref().map(String::as_str),
+        body,
+        OPERATION_TIMEOUT,
+    )?;
+    Ok(NodeResponse { status, body })
 }
 
 /// Readiness of the configured node for a queued job.
@@ -78,7 +118,7 @@ pub fn check(config: &NodeConfig) -> Readiness {
         }
     };
 
-    match get_json(&url, "/api/status", None) {
+    match send_json(&url, "GET", "/api/status", None, None, PROBE_TIMEOUT) {
         Ok((status, _)) if (200..300).contains(&status) => {}
         Ok((status, _)) => {
             return Readiness::Unavailable {
@@ -107,10 +147,13 @@ pub fn check(config: &NodeConfig) -> Readiness {
         None => None,
     };
 
-    let balances = match get_json(
+    let balances = match send_json(
         &url,
+        "GET",
         "/api/wallets/balances",
         token.as_deref().map(String::as_str),
+        None,
+        PROBE_TIMEOUT,
     ) {
         Ok((200, value)) => value,
         Ok((status, _)) if status == 401 || status == 403 => {
@@ -245,7 +288,14 @@ impl HttpUrl {
     }
 }
 
-fn get_json(url: &HttpUrl, route: &str, token: Option<&str>) -> Result<(u16, Value), String> {
+fn send_json(
+    url: &HttpUrl,
+    method: &str,
+    route: &str,
+    token: Option<&str>,
+    body: Option<&Value>,
+    timeout: Duration,
+) -> Result<(u16, Value), String> {
     let addrs = url.socket_addrs()?;
     let mut stream = None;
     for addr in addrs {
@@ -255,8 +305,8 @@ fn get_json(url: &HttpUrl, route: &str, token: Option<&str>) -> Result<(u16, Val
         }
     }
     let mut stream = stream.ok_or_else(|| "DKG node is unreachable".to_owned())?;
-    let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
-    let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
+    let _ = stream.set_read_timeout(Some(timeout));
+    let _ = stream.set_write_timeout(Some(timeout));
 
     let path = format!("{}{route}", url.prefix);
     let host_header = if url.port == 80 {
@@ -264,15 +314,30 @@ fn get_json(url: &HttpUrl, route: &str, token: Option<&str>) -> Result<(u16, Val
     } else {
         format!("{}:{}", url.host, url.port)
     };
+    let body_text = match body {
+        Some(body) => Some(
+            serde_json::to_string(body)
+                .map_err(|_| "DKG node request body could not be serialized".to_owned())?,
+        ),
+        None => None,
+    };
+
     let mut request = format!(
-        "GET {path} HTTP/1.1\r\nHost: {host_header}\r\nAccept: application/json\r\nConnection: close\r\n"
+        "{method} {path} HTTP/1.1\r\nHost: {host_header}\r\nAccept: application/json\r\nConnection: close\r\n"
     );
     if let Some(token) = token {
         request.push_str("Authorization: Bearer ");
         request.push_str(token);
         request.push_str("\r\n");
     }
+    if let Some(body) = &body_text {
+        request.push_str("Content-Type: application/json\r\n");
+        request.push_str(&format!("Content-Length: {}\r\n", body.len()));
+    }
     request.push_str("\r\n");
+    if let Some(body) = &body_text {
+        request.push_str(body);
+    }
 
     stream
         .write_all(request.as_bytes())

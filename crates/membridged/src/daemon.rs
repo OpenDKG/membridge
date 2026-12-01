@@ -30,7 +30,7 @@ const MAX_CONNECTIONS: usize = 64;
 
 /// Runtime state shared by connection handlers.
 pub struct State {
-    db: Mutex<Database>,
+    db: Arc<Mutex<Database>>,
     token: Zeroizing<String>,
     port: u16,
     node: NodeConfig,
@@ -38,9 +38,14 @@ pub struct State {
 }
 
 impl State {
-    pub fn new(db: Database, token: Zeroizing<String>, port: u16, node: NodeConfig) -> Self {
+    pub fn new(
+        db: Arc<Mutex<Database>>,
+        token: Zeroizing<String>,
+        port: u16,
+        node: NodeConfig,
+    ) -> Self {
         Self {
-            db: Mutex::new(db),
+            db,
             token,
             port,
             node,
@@ -552,6 +557,34 @@ fn enqueue(state: &State, request: &Request, publish: bool) -> Result<HttpRespon
     let readiness = node::check(&state.node);
     let blocker = readiness.blocker();
 
+    if blocker.is_none()
+        && let Some(expected) = new_job.expected_access_policy
+    {
+        match crate::bridge::context_graph_policy(&state.node, &new_job.context_graph_id) {
+            Ok(Some(observed)) if observed == expected.as_str() => {}
+            Ok(Some(observed)) => {
+                return Err(HttpError::new(
+                    409,
+                    "ACCESS_POLICY_MISMATCH",
+                    format!(
+                        "expected context graph policy {}, node reports {observed}",
+                        expected.as_str()
+                    ),
+                ));
+            }
+            Ok(None) => {
+                return Err(HttpError::new(
+                    404,
+                    "CONTEXT_GRAPH_NOT_FOUND",
+                    "context graph is not visible on the node",
+                ));
+            }
+            Err(error) => {
+                return Err(HttpError::new(502, "NODE_PREFLIGHT_FAILED", error.message));
+            }
+        }
+    }
+
     let db = lock_db(state)?;
     let outcome = db
         .enqueue_job(new_job, &key, blocker)
@@ -683,6 +716,7 @@ fn reason_phrase(status: u16) -> &'static str {
         431 => "Request Header Fields Too Large",
         500 => "Internal Server Error",
         501 => "Not Implemented",
+        502 => "Bad Gateway",
         503 => "Service Unavailable",
         _ => "Unknown",
     }

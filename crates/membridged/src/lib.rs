@@ -5,6 +5,7 @@
 //! Live DKG publish remains an open integration gate; this crate never reports
 //! a publish success without a real UAL from a node.
 
+pub mod bridge;
 pub mod daemon;
 pub mod db;
 pub mod dpapi;
@@ -17,6 +18,7 @@ pub mod migrations;
 pub mod node;
 pub mod store;
 pub mod time;
+pub mod worker;
 
 /// Project version from Cargo metadata.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
