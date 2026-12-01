@@ -41,6 +41,19 @@ The signature covers the RFC 8785 canonical JSON of `update-manifest.json`.
 Keep the private key offline; the public key and key ID are published in the
 release notes or a pinned update channel.
 
+To Authenticode-sign the executables during packaging:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/package.ps1 `
+  -Version 0.1.0 `
+  -AuthenticodePfx D:\offline\publisher.pfx `
+  -AuthenticodePassword '<password>' `
+  -TimestampUrl http://timestamp.digicert.com
+```
+
+`package.ps1` locates `signtool.exe` from PATH or the Windows SDK x64 tools and
+signs every shipped executable **before** hashes and the zip are generated.
+
 ## Update manifest
 
 ```json
@@ -71,26 +84,19 @@ certificate is applied.
 
 1. Obtain an Authenticode code-signing certificate (OV or EV) for the publisher.
 2. Store the PFX and password only in the release secret store, never in git.
-3. Sign every shipped executable with SHA-256 and an RFC 3161 timestamp:
+3. `scripts/package.ps1` signs every shipped executable with SHA-256 and an
+   RFC 3161 timestamp when `-AuthenticodePfx` is supplied.
+4. Verify the staged binaries:
 
    ```powershell
-   signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 `
-     /f release.pfx /p <password> `
-     membridged.exe membridge-mcp.exe membridge-sign.exe
-   ```
-
-4. Verify:
-
-   ```powershell
-   signtool verify /pa /v membridged.exe
+   signtool verify /pa /v artifacts\release\membridge-0.1.0-win-x64\membridged.exe
    ```
 
 5. Add the certificate subject/fingerprint to the release notes. EV
    certificates and sustained download reputation are required for a clean
    SmartScreen experience; signing alone does not guarantee it.
-6. Re-run `scripts/package.ps1` after signing only if the signed binaries are
-   the ones placed in the stage folder; otherwise sign the staged binaries and
-   regenerate hashes/manifest before zipping.
+6. The package script hashes and zips after signing, so the manifest hashes
+   cover the signed binaries.
 
 ## GitHub release workflow
 
@@ -100,9 +106,24 @@ If the repository secret `RELEASE_MANIFEST_KEY_BASE64` is set, the manifest is
 signed with that Ed25519 key; `RELEASE_MANIFEST_KEY_ID` names it. Without the
 secret, the release is explicitly unsigned.
 
-Optional Authenticode signing is intentionally not automated until a
-certificate and secret-store decision exist. Treat an unsigned release as a
-development artifact, not a production download.
+If `WINDOWS_CERT_PFX_BASE64` and `WINDOWS_CERT_PASSWORD` are set, the workflow
+decodes the PFX in the runner temp directory, signs the staged executables and
+then hashes/zips them. `WINDOWS_TIMESTAMP_URL` (a repository variable) overrides
+the default DigiCert timestamp URL. Without the secrets, the release is
+explicitly unsigned and should be treated as a development artifact.
+
+## Install from a package
+
+The zip is portable. For a current-user install:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\install.ps1 `
+  -SourceDir .\membridge-0.1.0-win-x64 `
+  -InstallDir "$env:LOCALAPPDATA\Programs\membridge" -AddToPath
+```
+
+No database, token or key is copied. The default data directory remains
+`%LOCALAPPDATA%\membridge`.
 
 ## Smoke test after extraction
 

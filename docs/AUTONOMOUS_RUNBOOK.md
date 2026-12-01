@@ -18,8 +18,9 @@ verified, so both Phase 0 gates are green.
   key rotation/revocation, anti-rollback, expiry freshness, atomic apply and
   `/v1/snapshots/active` plus merged `find`.
 - Live crash audit passed: kill at `shared`, restart, same asset/UAL `.../42`.
-- Windows packaging: `scripts/package.ps1` and `.github/workflows/release.yml`
-  produce a zip, SHA256SUMS and an optionally Ed25519-signed update manifest.
+- Windows packaging: `scripts/package.ps1`, `scripts/install.ps1` and
+  `.github/workflows/release.yml` produce a zip, SHA256SUMS, an optionally
+  Ed25519-signed update manifest and optional Authenticode signing.
 - Issue `OpenDKG/membridge#5` is resolved and closed.
 - Repository: `D:\Websites\Software\DKG Edge Lite`, branch `main`.
 
@@ -91,8 +92,8 @@ Landed in Phase 1 so far:
 
 Next priority order:
 
-1. **Authenticode/installer** — sign releases with a publisher certificate and
-   optionally add an MSI.
+1. **Release-operator certificate** — provide the OV/EV Authenticode PFX secret
+   and optionally an MSI; the signing/packaging code is already in place.
 2. **v1.1 deferrals** — Linux, Python SDK, delta snapshots, client-side signing.
 
 Acceptance for the local-first slice:

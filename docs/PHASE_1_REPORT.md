@@ -153,6 +153,22 @@ Setup and tool schemas: [MCP.md](MCP.md).
   Node history shows one asset (`kaNumber: 42`, `state: published`).
   Evidence: [`docs/evidence/phase3-outbox-crash.json`](evidence/phase3-outbox-crash.json).
 
+### 8. Windows release packaging
+
+- `scripts/package.ps1` stages `membridged.exe`, `membridge-mcp.exe`,
+  `membridge-sign.exe`, the compiled TypeScript SDK and docs; `scripts/install.ps1`
+  installs them for the current user.
+- It writes `SHA256SUMS.txt` and `update-manifest.json`. `-ManifestKey` signs
+  the manifest with the offline Ed25519 release key via
+  `membridge-sign sign-json`; `-AuthenticodePfx` signs every executable with
+  `signtool` before hashing and zipping.
+- `.github/workflows/release.yml` runs the full local suite on `v*` tags or
+  manual dispatch, uploads the zip/manifest/sums and creates a GitHub release.
+  Optional secrets provide the manifest key and Authenticode PFX.
+- `scripts/install.ps1` performs a current-user install without copying the
+  database, token or key.
+- Release details and the certificate checklist: [RELEASE.md](RELEASE.md).
+
 ## Phase 1 exit status
 
 The Phase 1 acceptance criteria are met:
@@ -165,7 +181,8 @@ The Phase 1 acceptance criteria are met:
 - a live publish through `membridged`'s own outbox worker succeeded with a real
   node UAL, and a write failure resumed without a second asset.
 
-Phase 2 (signed baseline snapshots) has not started.
+Phase 2 core (signed baseline snapshots) is implemented; see
+[PHASE_2_REPORT.md](PHASE_2_REPORT.md).
 
 ## Verification
 
@@ -182,6 +199,8 @@ Run on Windows 11 MSVC on 2026-12-01:
 | `npm --prefix sdks/ts run test:mcp` | PASS — 10 checks |
 | `npm --prefix sdks/ts run test:worker` | PASS — 6 checks, including write-failure resume |
 | `node scripts/cold-start.mjs 500` | PASS — 190 ms release cold start to authenticated health on repeat runs (1,011 ms for the first execution after a fresh build while Windows scanned the new binary) |
+| `scripts/package.ps1` + `membridge-sign verify-json` | PASS — zip/SHA256SUMS/manifest produced; Ed25519 manifest signature verified |
+| `scripts/install.ps1` | PASS — current-user install to a temp directory, no key/token copied |
 
 The integration suites use small mock node servers only to exercise readiness
 and worker state transitions (`funding_required`, `queued`, retry/resume). They
@@ -191,9 +210,9 @@ live outbox regression above used the real node.
 
 ## Deliberately not done in this slice
 
-- **MSI/installer and Authenticode signing:** packaging and the release workflow
-  are implemented; installers and publisher certificates are release-operator
-  steps. See [RELEASE.md](RELEASE.md).
+- **Publisher certificate and optional MSI:** Authenticode signing and the
+  release workflow are implemented; the actual OV/EV certificate and an optional
+  MSI remain release-operator steps. See [RELEASE.md](RELEASE.md).
 - **Phase 2 snapshots:** implemented separately; see
   [PHASE_2_REPORT.md](PHASE_2_REPORT.md).
 
