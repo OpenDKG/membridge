@@ -29,7 +29,8 @@ verified, so both Phase 0 gates are green.
   signing, public RDFC-1.0 blank-node Merkle parity, private-partition
   skolemization and public/private commitment composition are implemented.
 - Linux build/test CI, Argon2id passphrase fallback and Secret Service keyring
-  backend landed.
+  backend landed; CI smoke covers both backends (Secret Service via
+  `dbus-run-session` + `gnome-keyring`).
 - Issue `OpenDKG/membridge#5` is resolved and closed.
 - Repository: `D:\Websites\Software\DKG Edge Lite`, branch `main`.
 

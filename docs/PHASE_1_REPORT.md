@@ -201,7 +201,7 @@ Run on Windows 11 MSVC on 2026-12-01:
 |---|---|
 | `cargo fmt --all -- --check` | PASS |
 | `cargo clippy --workspace --all-targets -- -D warnings` | PASS |
-| `cargo test --workspace` | PASS — 50 tests, including raw HTTP boundary, 10 concurrent clients, worker state-machine and key-recovery tests |
+| `cargo test --workspace` | PASS — 71 tests, including raw HTTP boundary, 10 concurrent clients, worker state-machine and key-recovery tests |
 | `cargo build --release --workspace` | PASS |
 | `npm --prefix sdks/ts run build` | PASS |
 | `npm --prefix sdks/ts run test:integration` | PASS — 22 checks |
@@ -212,6 +212,8 @@ Run on Windows 11 MSVC on 2026-12-01:
 | `scripts/install.ps1` | PASS — current-user install to a temp directory, no key/token copied |
 | `membridged doctor` | PASS — key/store/schema/token/snapshot/node checks on a fresh data dir |
 | `membridged backup` | PASS — encrypted copy after WAL checkpoint; header is not plaintext and opens with the same key |
+| Linux Secret Service smoke (CI) | PASS — `dbus-run-session` + `gnome-keyring`: init, reopen with the same key, recovery export/restore, `doctor`, serve and authenticated `/v1/health` |
+| Linux passphrase smoke (CI) | PASS — init, key-status, serve and authenticated `/v1/health` with `MEMBRIDGE_PASSPHRASE` |
 | `python -m unittest discover -s tests -v` (sdks/py) | PASS — 6 real-daemon checks |
 
 The integration suites use small mock node servers only to exercise readiness
