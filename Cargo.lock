@@ -655,6 +655,7 @@ dependencies = [
  "clap",
  "hex",
  "membridged",
+ "ring",
  "serde_json",
  "zeroize",
 ]

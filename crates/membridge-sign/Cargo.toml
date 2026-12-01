@@ -17,5 +17,6 @@ anyhow.workspace = true
 clap.workspace = true
 hex.workspace = true
 membridge = { package = "membridged", path = "../membridged" }
+ring.workspace = true
 serde_json.workspace = true
 zeroize.workspace = true

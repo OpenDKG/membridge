@@ -7,9 +7,11 @@ use std::process::ExitCode;
 
 use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand};
+use membridge::jcs;
 use membridge::snapshot::{
     KeyRegistry, RegistryKey, SnapshotRecord, generate_keypair, load_keypair, sign_bundle,
 };
+use ring::signature::{ED25519, UnparsedPublicKey};
 use serde_json::Value;
 use zeroize::Zeroizing;
 
@@ -32,6 +34,30 @@ enum Command {
     Sign(SignArgs),
     /// Inspect or edit the pinned key registry.
     Registry(RegistryArgs),
+    /// Sign an arbitrary JSON document as RFC 8785 canonical bytes.
+    SignJson(SignJsonArgs),
+    /// Verify a JSON signature with a public key.
+    VerifyJson(VerifyJsonArgs),
+}
+
+#[derive(Debug, Args)]
+struct SignJsonArgs {
+    #[arg(long)]
+    key: PathBuf,
+    #[arg(long)]
+    input: PathBuf,
+    #[arg(long)]
+    out: PathBuf,
+}
+
+#[derive(Debug, Args)]
+struct VerifyJsonArgs {
+    #[arg(long)]
+    public_key: String,
+    #[arg(long)]
+    input: PathBuf,
+    #[arg(long)]
+    signature: PathBuf,
 }
 
 #[derive(Debug, Args)]
@@ -136,7 +162,46 @@ fn run() -> Result<()> {
         Command::Keygen(args) => keygen(&args),
         Command::Sign(args) => sign(&args),
         Command::Registry(args) => registry(&args),
+        Command::SignJson(args) => sign_json(&args),
+        Command::VerifyJson(args) => verify_json(&args),
     }
+}
+
+fn sign_json(args: &SignJsonArgs) -> Result<()> {
+    let private = Zeroizing::new(
+        fs::read(&args.key).with_context(|| format!("read {}", args.key.display()))?,
+    );
+    let key_pair = load_keypair(private.as_slice()).context("load private key")?;
+    let value: Value = serde_json::from_slice(
+        &fs::read(&args.input).with_context(|| format!("read {}", args.input.display()))?,
+    )
+    .context("parse JSON input")?;
+    let canonical = jcs::canonicalize(&value).context("canonicalize JSON")?;
+    let signature = key_pair.sign(canonical.as_bytes());
+    fs::write(&args.out, format!("{}\n", hex::encode(signature.as_ref())))
+        .with_context(|| format!("write {}", args.out.display()))?;
+    println!("signature: {}", args.out.display());
+    Ok(())
+}
+
+fn verify_json(args: &VerifyJsonArgs) -> Result<()> {
+    let value: Value = serde_json::from_slice(
+        &fs::read(&args.input).with_context(|| format!("read {}", args.input.display()))?,
+    )
+    .context("parse JSON input")?;
+    let canonical = jcs::canonicalize(&value).context("canonicalize JSON")?;
+    let public = hex::decode(&args.public_key).context("public key is not hex")?;
+    if public.len() != 32 {
+        bail!("public key must be 32 bytes");
+    }
+    let signature_text = fs::read_to_string(&args.signature)
+        .with_context(|| format!("read {}", args.signature.display()))?;
+    let signature = hex::decode(signature_text.trim()).context("signature is not hex")?;
+    UnparsedPublicKey::new(&ED25519, public)
+        .verify(canonical.as_bytes(), &signature)
+        .map_err(|_| anyhow::anyhow!("signature is invalid"))?;
+    println!("signature valid");
+    Ok(())
 }
 
 fn keygen(args: &KeygenArgs) -> Result<()> {
