@@ -154,5 +154,6 @@ jobs:
           $releaseArgs = @('release', 'create', '${{ github.ref_name }}') + $files + @('--title', "membridge $env:VERSION", '--generate-notes')
           if ($env:VERSION -match '-') {
               $releaseArgs += '--prerelease'
+              $releaseArgs += @('--notes', '> **Demo build.** This pre-release is unsigned. Windows may show "Unknown publisher"; verify SHA256SUMS.txt and the update manifest before running: https://github.com/OpenDKG/membridge/blob/main/docs/VERIFYING_RELEASES.md')
           }
           gh @releaseArgs
