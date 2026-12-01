@@ -63,7 +63,7 @@ Routes:
 
 | Method | Route | Result |
 |---|---|---|
-| `GET` | `/v1/health` | daemon version, start time, node-configured flag |
+| `GET` | `/v1/health` | daemon version, start time, node/worker flags and active snapshot/rules status |
 | `POST` | `/v1/remember` | `201` with id, visibility, content hash, timestamp |
 | `POST` | `/v1/find` | `200` with `{items, rulesStatus, total}` |
 | `POST` | `/v1/share` | `202` with a durable job and structured state |

@@ -13,6 +13,12 @@ const mem = createMembridgeClient({
 });
 ```
 
+## Health
+
+`GET /v1/health` (same bearer/Host checks) returns daemon version, start time,
+`nodeConfigured`, `workerEnabled`, and `snapshots` with `activeVersion`, `kind`,
+`expiresAt` and `rulesStatus` when a snapshot is active.
+
 ## 1. `remember`
 
 Local encrypted write. Free, offline, target under 10 ms in Phase 1.
