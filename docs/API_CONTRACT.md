@@ -29,8 +29,10 @@ const item = await mem.remember({
 // -> { id, visibility: "local", contentHash, createdAt }
 ```
 
-The daemon computes `sha256` over RFC 8785 canonical JSON of the payload. It
-never trusts a client-supplied hash.
+The daemon computes `sha256` over RFC 8785 canonical JSON of
+`{data, namespace, tags, title, type}`. It never trusts a client-supplied hash.
+Only `visibility: "local"` is accepted here; `shared` and `published` are set by
+a successful outbox job, never by a remember request.
 
 ## 2. `find`
 
@@ -50,8 +52,9 @@ const result = await mem.find({
 
 `text` is sanitized into quoted FTS5 terms. If it contains no searchable run,
 the daemon ignores the text filter rather than sending an empty `MATCH`.
-`includeSnapshots` merges read-only verified baseline records but never writes
-them into the user's memory table.
+`includeSnapshots: true` is rejected with `SNAPSHOTS_NOT_AVAILABLE` until the
+baseline verifier lands. Until then `rulesStatus` is always `"stale"`; the
+daemon does not claim fresh verified rules.
 
 ## 3. `share`
 
@@ -62,11 +65,18 @@ const shared = await mem.share(item.id, {
   contextGraphId: "axiom-team",
   expectedAccessPolicy: "private",
 });
-// -> { jobId, operation: "share", status: "queued" }
+// -> {
+//      jobId, operation: "share",
+//      status: "queued" | "blocked",
+//      state: { code, message, retryable },
+//      deduplicated: boolean
+//    }
 ```
 
-If `expectedAccessPolicy` is provided, the daemon fetches the target CG
-metadata and aborts before enqueueing when the observed policy differs.
+Without a usable node the job is still stored durably and returns
+`status: "blocked"` with `state.code` of `node_unavailable` or
+`funding_required`. `expectedAccessPolicy` is persisted for the Phase 3
+pre-flight check; it is not yet enforced before enqueue.
 
 ## 4. `publish`
 
@@ -78,8 +88,16 @@ const pub = await mem.publish(item.id, {
   expectedAccessPolicy: "private",
   options: { publishEpochs: 2 },
 });
-// -> { jobId, operation: "publish", status: "queued" }
+// -> {
+//      jobId, operation: "publish",
+//      status: "queued" | "blocked",
+//      state: { code, message, retryable },
+//      deduplicated: boolean
+//    }
 ```
+
+`publish` is always asynchronous. A `blocked` job is not a success. The SDK and
+daemon never report a UAL unless a live node returned one.
 
 The node's signing key performs the finalize attestation in v1.0. Client-side
 EIP-712 signing is v1.1.
@@ -91,20 +109,19 @@ Dedicated async status and result lookup.
 ```ts
 const job = await mem.getJob(pub.jobId);
 // -> {
-//      jobId,
-//      operation: "publish",
-//      stage: "published",
-//      status: "succeeded",
-//      ual,
-//      errorCode: null,
-//      updatedAt
+//      jobId, memoryId, operation, contextGraphId,
+//      stage: "queued",
+//      status: "blocked",
+//      ual: null,
+//      errorCode: "node_unavailable",
+//      errorMessage, retryable: true, attempts, updatedAt
 //    }
 ```
 
-Stages: `create | write | finalize | share | publish | completed`.
-Statuses: `queued | running | polling | succeeded | failed`.
-A failed job carries a structured `errorCode` and a retryable flag; it never
-returns a bare string.
+Stages: `queued | create | write | finalize | share | publish | published | completed`.
+Statuses: `queued | running | polling | blocked | succeeded | failed`.
+A failed or blocked job carries a structured `errorCode` and a retryable flag;
+it never returns a bare string.
 
 ## MCP mapping
 
@@ -119,9 +136,11 @@ returns a bare string.
 ## Invariants
 
 - `remember` and `find` never require a DKG node.
-- `share` and `publish` require an explicit `contextGraphId`; there is no
+- `share` and `publish` require an explicit bare `contextGraphId`; there is no
   implicit default graph.
-- Every job has an idempotency key and a frozen JSON-LD payload.
+- Every job has an idempotency key and a frozen payload. Repeating the same
+  request returns the same job with `deduplicated: true`.
 - A local edit after enqueue cannot mutate an in-flight publish.
+- A blocked job is not a success and carries no UAL.
 - Visibility is a tier marker, not an access-control system.
 - The SDK is HTTP-only: no native addons, no SQLite access, no wallet keys.

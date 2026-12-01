@@ -9,6 +9,7 @@ export interface RememberInput {
   type: string;
   title: string;
   tags?: string[];
+  /** Only `local` is accepted on remember; share/publish change the tier. */
   visibility?: Visibility;
   data: Record<string, unknown>;
 }
@@ -25,6 +26,7 @@ export interface FindInput {
   type?: string;
   tags?: string[];
   text?: string;
+  /** Baseline snapshots are not installed yet; `true` is rejected. */
   includeSnapshots?: boolean;
   limit?: number;
 }
@@ -44,6 +46,7 @@ export interface MemoryItem {
   data?: Record<string, unknown>;
 }
 
+/** No baseline snapshot engine is installed yet; the daemon reports `stale`. */
 export type RulesStatus = "fresh" | "stale";
 
 export interface FindResult {
@@ -67,13 +70,23 @@ export interface PublishOptions {
   };
 }
 
+/** State returned at enqueue time. `blocked` is not a success. */
+export interface JobState {
+  code: string;
+  message: string;
+  retryable: boolean;
+}
+
 export interface JobAccepted {
   jobId: string;
   operation: "share" | "publish";
-  status: "queued";
+  status: "queued" | "blocked";
+  state: JobState;
+  deduplicated: boolean;
 }
 
 export type JobStage =
+  | "queued"
   | "create"
   | "write"
   | "finalize"
@@ -82,17 +95,26 @@ export type JobStage =
   | "published"
   | "completed";
 
-export type JobStatus = "queued" | "running" | "polling" | "succeeded" | "failed";
+export type JobStatus =
+  | "queued"
+  | "running"
+  | "polling"
+  | "blocked"
+  | "succeeded"
+  | "failed";
 
 export interface JobResult {
   jobId: string;
+  memoryId: string;
   operation: "share" | "publish";
+  contextGraphId: string;
   stage: JobStage;
   status: JobStatus;
   ual: string | null;
   errorCode: string | null;
   errorMessage: string | null;
   retryable: boolean;
+  attempts: number;
   updatedAt: string;
 }
 

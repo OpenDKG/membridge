@@ -1,4 +1,8 @@
-export { createMembridgeClient, MembridgeNotImplementedError } from "./client.js";
+export {
+  createMembridgeClient,
+  MembridgeApiError,
+  MembridgeTransportError,
+} from "./client.js";
 export type {
   ExpectedAccessPolicy,
   FindInput,
@@ -6,6 +10,7 @@ export type {
   JobAccepted,
   JobResult,
   JobStage,
+  JobState,
   JobStatus,
   MemoryItem,
   MembridgeClient,

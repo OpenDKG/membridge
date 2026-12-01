@@ -103,4 +103,6 @@ later local edits cannot mutate an in-flight publish.
 - Gate 0.2: encrypted SQLite, WAL, FTS5 and DPAPI pass on Windows 11 MSVC. See
   [PHASE_0_REPORT.md](PHASE_0_REPORT.md).
 
-No Phase 1 production code is merged until both gates pass.
+ADR 0001 authorizes local-first Phase 1 work while Gate 0.1 stays OPEN. Any
+live-publish compatibility claim still requires Gate 0.1 PASS with a real UAL
+and transaction hash.

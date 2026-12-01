@@ -24,8 +24,10 @@ node --check tests/conformance/run.mjs
 Write-Host '== TypeScript SDK =='
 Push-Location sdks/ts
 try {
+    node --check test/integration.mjs
     npm ci
     npm run build
+    npm run test:integration
 }
 finally {
     Pop-Location

@@ -36,6 +36,23 @@ jobs:
       - name: Release build
         run: cargo build --release --workspace
 
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install SDK dependencies
+        working-directory: sdks/ts
+        run: npm ci
+
+      - name: Build SDK
+        working-directory: sdks/ts
+        run: npm run build
+
+      - name: SDK integration
+        working-directory: sdks/ts
+        run: npm run test:integration
+
       - name: Gate 0.2 spike
         run: cargo run --release --bin gate02 -- --work-dir artifacts/gate02
 
@@ -60,6 +77,9 @@ jobs:
 
       - name: Check conformance syntax
         run: node --check tests/conformance/run.mjs
+
+      - name: Check SDK integration syntax
+        run: node --check sdks/ts/test/integration.mjs
 
       - name: Install SDK dependencies
         working-directory: sdks/ts

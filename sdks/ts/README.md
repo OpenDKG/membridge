@@ -5,16 +5,21 @@ No native addons, no SQLite access, no wallet keys.
 
 ## Status
 
-Phase 0 contract skeleton. The exported types are the v1.0 surface; method
-bodies land in Phase 5 after the daemon routes are frozen and the Phase 0 gates
-pass. Calling a method now rejects with `MembridgeNotImplementedError`.
+Phase 1 local-first implementation. The five methods are real `fetch` calls
+against the loopback daemon. `share` and `publish` return a durable job even
+when no funded node is configured; a blocked job never carries a UAL.
 
-## Install and build
+## Install, build and test
 
 ```powershell
 npm install
 npm run build
+npm run test:integration
 ```
+
+The integration suite needs a built daemon. It uses
+`$env:CARGO_TARGET_DIR\release\membridged.exe` when that variable is set,
+otherwise `target/release/membridged.exe`, and falls back to the debug binary.
 
 ## Contract
 

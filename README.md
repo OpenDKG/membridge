@@ -9,9 +9,11 @@ an explicit `share` or `publish` request.
 
 ## Status
 
-Phase 0 storage spike is green; v1.0 local-first implementation is starting.
-The daemon will work without a funded DKG node: off-chain memory is the core,
-and live publish is an optional integration gate.
+Phase 1 local-first slice 1 is implemented: encrypted store migrations, DPAPI
+key bootstrap, RFC 8785 content hashes, `remember`/`find`, the loopback HTTP
+daemon, durable share/publish intake and the real TypeScript SDK. The daemon
+works without a funded DKG node; live publish remains an optional integration
+gate and is never reported as a success without a real UAL.
 
 | Gate | Status |
 |---|---|
@@ -23,8 +25,9 @@ The owner approved local-first v1.0 in
 `node_unavailable` / `funding_required` until a real node is configured; they
 never claim success without a UAL.
 
-See [docs/PHASE_0_REPORT.md](docs/PHASE_0_REPORT.md) for evidence and
-[docs/DKG_V10_COMPAT.md](docs/DKG_V10_COMPAT.md) for the exact node contract.
+See [docs/PHASE_0_REPORT.md](docs/PHASE_0_REPORT.md) for gate evidence,
+[docs/PHASE_1_REPORT.md](docs/PHASE_1_REPORT.md) for the current implementation
+and [docs/DKG_V10_COMPAT.md](docs/DKG_V10_COMPAT.md) for the exact node contract.
 
 ## Scope (v1.0 MVP)
 
@@ -63,12 +66,24 @@ tests/
 docs/               gates, compatibility, security and design notes
 ```
 
+## Run locally
+
+```powershell
+cargo build --release --bin membridged
+target\release\membridged.exe serve --data-dir "$env:LOCALAPPDATA\membridge"
+```
+
+The daemon prints the data directory, database and token **file** paths, then
+the loopback URL. It never prints the token. `share`/`publish` queue as
+`node_unavailable` unless a node is configured with `--node-url`.
+
 ## Build
 
 ```powershell
 cargo build --workspace
 npm --prefix sdks/ts install
 npm --prefix sdks/ts run build
+npm --prefix sdks/ts run test:integration
 ```
 
 Full local verification, including the Gate 0.2 spike:

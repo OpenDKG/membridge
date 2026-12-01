@@ -1,0 +1,127 @@
+# Phase 1 report — local-first slice 1
+
+**Date:** 2026-12-01
+**Scope:** encrypted production store, DPAPI key bootstrap, loopback HTTP daemon,
+durable share/publish intake, real TypeScript SDK
+**Gate 0.1:** **OPEN/PARTIAL** — not changed by this slice. No live publish was
+attempted and no UAL is claimed.
+**Authority:** [ADR 0001](adr/0001-local-first-v1.md) authorizes local-first
+implementation without a funded node.
+
+## Delivered
+
+### 1. Encrypted production store
+
+- Versioned migrations in `schema_migrations` with SHA-256 SQL checksums. An
+  edited applied migration fails closed.
+- Schema migration 1 adds `memories`, `memory_tags`, `memories_fts`,
+  `outbox_jobs` and `audit_events`.
+- `memories_fts` is external-content FTS5 over `title` and `search_text`;
+  triggers keep it in sync. `search_text` contains the title, tags and
+  flattened data values.
+- `memories` defaults to `visibility=local`; `remember` rejects any other
+  client-supplied tier. `shared` / `published` can only be set by a successful
+  future outbox worker.
+- Content hash is `sha256:<hex>` over RFC 8785 canonical JSON of
+  `{data, namespace, tags, title, type}`. IDs, timestamps and visibility are
+  excluded so the hash is stable across tier changes.
+- RFC 8785 implementation: UTF-16 key ordering, JCS string escaping and the
+  ECMAScript number-to-string algorithm. Covered by fixed vectors.
+- DPAPI bootstrap wraps a random 32-byte SQLite key in
+  `store.key.dpapi`. The key is never printed and is applied before the first
+  database header read.
+- Key and session-token files are written with a current-user-only DACL
+  (`D:P(A;;FA;;;OW)` on Windows).
+
+### 2. Loopback HTTP daemon
+
+`membridged serve` binds `127.0.0.1:<port>` (default `47192`) and enforces:
+
+- exact `Host: 127.0.0.1:<port>` or `Host: localhost:<port>`;
+- one `Authorization: Bearer <per-session token>` per request, compared in
+  constant time;
+- `Origin` absent, `null` or `file://` only; arbitrary browser origins are
+  rejected with `403 ORIGIN_FORBIDDEN`;
+- no CORS wildcard;
+- 16 KiB header cap, 1 MiB body cap, duplicate security headers rejected,
+  chunked request bodies rejected with `501`;
+- one thread per connection, capped at 64, serialized store access behind the
+  daemon mutex.
+
+Routes:
+
+| Method | Route | Result |
+|---|---|---|
+| `GET` | `/v1/health` | daemon version, start time, node-configured flag |
+| `POST` | `/v1/remember` | `201` with id, visibility, content hash, timestamp |
+| `POST` | `/v1/find` | `200` with `{items, rulesStatus, total}` |
+| `POST` | `/v1/share` | `202` with a durable job and structured state |
+| `POST` | `/v1/publish` | `202` with a durable job and structured state |
+| `GET` | `/v1/jobs/{id}` | `200` job, or structured `404 JOB_NOT_FOUND` |
+
+### 3. Durable share/publish intake
+
+- Every share/publish freezes a JSON-LD-shaped payload at enqueue time. The
+  mapping version is explicitly `membridge-local-v1`; it is not claimed to be
+  a verified DKG mapping.
+- Idempotency key covers memory, operation, context graph, expected policy and
+  publish epochs. A repeated request returns the same job with
+  `deduplicated: true`.
+- With no node configured, the job is stored as `status=blocked`,
+  `stage=queued`, `errorCode=node_unavailable`, `retryable=true`.
+- With an unfunded node, the probe reports `funding_required`. With a funded
+  node, the job is `queued`; it is **not** executed yet and no UAL is written.
+- A real `ual` is only ever populated from a future node response. This slice
+  cannot produce one.
+
+### 4. TypeScript SDK
+
+- Real `fetch` implementation of `remember`, `find`, `share`, `publish` and
+  `getJob`.
+- `MembridgeApiError` exposes `status` and structured `code`;
+  `MembridgeTransportError` covers an unreachable daemon.
+- Loopback-only base URL and non-empty token validation.
+- Integration suite starts real daemon processes and asserts the local flow,
+  auth/Host/Origin rejection, idempotency, blocked states and the no-fake-UAL
+  invariant.
+
+## Verification
+
+Run on Windows 11 MSVC on 2026-12-01:
+
+| Check | Result |
+|---|---|
+| `cargo fmt --all -- --check` | PASS |
+| `cargo clippy --workspace --all-targets -- -D warnings` | PASS |
+| `cargo test --workspace` | PASS — 28 tests |
+| `cargo build --release --workspace` | PASS |
+| `npm --prefix sdks/ts run build` | PASS |
+| `npm --prefix sdks/ts run test:integration` | PASS — 18 checks |
+
+The integration suite uses two small mock node servers only to exercise the
+daemon's readiness probe (`funding_required`, `queued`). They are labelled test
+fixtures; they are not conformance evidence and Gate 0.1 remains OPEN.
+
+## Deliberately not done in this slice
+
+- **Outbox worker:** jobs are durable but no worker executes create → write →
+  finalize → share → publish yet.
+- **`expectedAccessPolicy` pre-flight:** the expectation is persisted, but CG
+  metadata is not fetched before enqueue. This lands with the worker.
+- **Baseline snapshots:** no snapshot tables or verifier yet; `find` reports
+  `rulesStatus: "stale"` rather than claiming fresh rules.
+- **Manual JSON-LD / N-Quads export.**
+- **MCP stdio adapter.**
+- **HTTPS node probing:** the readiness probe supports `http://` nodes only.
+  Remote HTTPS support belongs to the Phase 3 bridge.
+- **Key export/recovery CLI.**
+- **Live DKG publish:** Gate 0.1 is still OPEN/PARTIAL.
+
+## Next scheduled work
+
+1. Outbox worker with step-level state and crash-safe resume; keep
+   `node_unavailable` / `funding_required` durable.
+2. `expectedAccessPolicy` pre-flight and node metadata reads.
+3. Manual JSON-LD / N-Quads export.
+4. Snapshot manifests/verifier or the MCP adapter, following the runbook order.
+5. Re-run live conformance only when a funded node is available.
