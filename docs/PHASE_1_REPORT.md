@@ -184,6 +184,9 @@ The Phase 1 acceptance criteria are met:
 Phase 2 core (signed baseline snapshots) is implemented; see
 [PHASE_2_REPORT.md](PHASE_2_REPORT.md).
 
+Post-Phase-1: the v1.1 Python SDK slice is implemented under `sdks/py` and
+included in the Windows package.
+
 ## Verification
 
 Run on Windows 11 MSVC on 2026-12-01:
@@ -201,6 +204,7 @@ Run on Windows 11 MSVC on 2026-12-01:
 | `node scripts/cold-start.mjs 500` | PASS — 190 ms release cold start to authenticated health on repeat runs (1,011 ms for the first execution after a fresh build while Windows scanned the new binary) |
 | `scripts/package.ps1` + `membridge-sign verify-json` | PASS — zip/SHA256SUMS/manifest produced; Ed25519 manifest signature verified |
 | `scripts/install.ps1` | PASS — current-user install to a temp directory, no key/token copied |
+| `python -m unittest discover -s tests -v` (sdks/py) | PASS — 6 real-daemon checks |
 
 The integration suites use small mock node servers only to exercise readiness
 and worker state transitions (`funding_required`, `queued`, retry/resume). They
