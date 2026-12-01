@@ -60,6 +60,14 @@ The target Context Graph's own access policy decides who can read shared or
 published assets. `expectedAccessPolicy?: "private" | "public"` is a
 client-side pre-flight guard, not a mutation of node policy.
 
+## Client-side signing keys
+
+The optional `membridge-sign eip712-*` commands use a raw 32-byte secp256k1
+key stored as 64 hex characters in a current-user-only file. The key is never
+printed. The signer is a generic EIP-712 primitive; it does not claim V10 RDF
+canonicalization or Merkle parity and must not be used for a DKG publish without
+matching the node's digest/schema.
+
 ## Key recovery
 
 `membridged key-export-recovery --out <file>` writes an explicit recovery

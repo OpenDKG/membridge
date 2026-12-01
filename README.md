@@ -24,8 +24,9 @@ freshness, atomic apply, an offline `/v1/snapshots/active` read path and
 `find({includeSnapshots: true})` merge of read-only `source: "snapshot"` records.
 
 A dependency-free Python SDK is available under
-[`sdks/py`](sdks/py/README.md). Signed delta snapshots are implemented. Linux and
-client-side signing remain v1.1 work.
+[`sdks/py`](sdks/py/README.md). Signed delta snapshots and a generic client-side
+EIP-712 signing primitive are implemented; DKG V10 RDF/Merkle parity and Linux
+remain v1.1 work.
 
 | Gate | Status |
 |---|---|
@@ -68,6 +69,7 @@ implemented.
 - [Phase 2 report](docs/PHASE_2_REPORT.md)
 - [Windows release and packaging](docs/RELEASE.md)
 - [Axiom integration handoff](docs/AXIOM_INTEGRATION.md)
+- [Client-side EIP-712 signing](docs/CLIENT_SIGNING.md)
 - [Phase 0 verification plan](docs/PHASE_0_TEST_PLAN.md)
 
 ## Repository layout

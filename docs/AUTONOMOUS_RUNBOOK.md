@@ -25,6 +25,8 @@ verified, so both Phase 0 gates are green.
   and integration tests.
 - Signed delta snapshots landed: signed `kind: delta` + `baseVersion`, atomic
   upsert/delete application and stale-base rejection.
+- Client-side EIP-712 secp256k1 signing primitive landed; V10 RDF/Merkle parity
+  is not claimed and remains a separate spike.
 - Issue `OpenDKG/membridge#5` is resolved and closed.
 - Repository: `D:\Websites\Software\DKG Edge Lite`, branch `main`.
 
@@ -98,7 +100,8 @@ Next priority order:
 
 1. **Release-operator certificate** — provide the OV/EV Authenticode PFX secret
    and optionally an MSI; the signing/packaging code is already in place.
-2. **Remaining v1.1 deferrals** — Linux and client-side signing.
+2. **Remaining v1.1 deferrals** — Linux and V10 RDF/Merkle parity for client
+   signatures.
 
 Acceptance for the local-first slice:
 
