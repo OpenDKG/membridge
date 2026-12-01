@@ -1,8 +1,11 @@
 //! membridge library surface.
 //!
-//! Phase 1 local-first storage slice: encrypted production store, DPAPI key
-//! bootstrap and RFC 8785 content hashes.
+//! Phase 1 local-first slices: encrypted production store, DPAPI key bootstrap,
+//! RFC 8785 content hashes, loopback HTTP daemon and durable outbox intake.
+//! Live DKG publish remains an open integration gate; this crate never reports
+//! a publish success without a real UAL from a node.
 
+pub mod daemon;
 pub mod db;
 pub mod dpapi;
 pub mod fts;
@@ -10,6 +13,7 @@ pub mod ids;
 pub mod jcs;
 pub mod keystore;
 pub mod migrations;
+pub mod node;
 pub mod store;
 pub mod time;
 

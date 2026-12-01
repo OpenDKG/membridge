@@ -1,0 +1,412 @@
+//! Minimal read-only DKG node probe.
+//!
+//! This module only answers "is a funded node available for a queued job?".
+//! It never executes a publish, and it never claims success. The full
+//! create/write/finalize/share/publish worker is Phase 3 work.
+
+use std::fs;
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
+use std::path::PathBuf;
+use std::time::Duration;
+
+use serde_json::Value;
+use zeroize::Zeroizing;
+
+use crate::db::JobBlocker;
+
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
+const IO_TIMEOUT: Duration = Duration::from_secs(5);
+const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
+
+/// Node connection settings. An absent URL is a valid local-first state.
+#[derive(Debug, Clone, Default)]
+pub struct NodeConfig {
+    pub url: Option<String>,
+    pub token_file: Option<PathBuf>,
+}
+
+impl NodeConfig {
+    pub fn new(url: Option<String>, token_file: Option<PathBuf>) -> Self {
+        let token_file =
+            token_file.or_else(|| std::env::var_os("DKG_TOKEN_FILE").map(PathBuf::from));
+        Self { url, token_file }
+    }
+}
+
+/// Readiness of the configured node for a queued job.
+#[derive(Debug, Clone)]
+pub enum Readiness {
+    Ready,
+    Unavailable { code: &'static str, message: String },
+    FundingRequired { message: String },
+}
+
+impl Readiness {
+    /// Convert a non-ready state into the durable blocker stored on the job.
+    pub fn blocker(&self) -> Option<JobBlocker> {
+        match self {
+            Self::Ready => None,
+            Self::Unavailable { code, message } => Some(JobBlocker {
+                code,
+                message: message.clone(),
+            }),
+            Self::FundingRequired { message } => Some(JobBlocker {
+                code: "funding_required",
+                message: message.clone(),
+            }),
+        }
+    }
+}
+
+/// Probe the configured node without mutating anything.
+pub fn check(config: &NodeConfig) -> Readiness {
+    let Some(url) = config.url.as_deref() else {
+        return Readiness::Unavailable {
+            code: "node_unavailable",
+            message: "no DKG node is configured; the job is queued for a later run".to_owned(),
+        };
+    };
+
+    let url = match HttpUrl::parse(url) {
+        Ok(url) => url,
+        Err(message) => {
+            return Readiness::Unavailable {
+                code: "node_unavailable",
+                message,
+            };
+        }
+    };
+
+    match get_json(&url, "/api/status", None) {
+        Ok((status, _)) if (200..300).contains(&status) => {}
+        Ok((status, _)) => {
+            return Readiness::Unavailable {
+                code: "node_unavailable",
+                message: format!("DKG node status endpoint returned HTTP {status}"),
+            };
+        }
+        Err(message) => {
+            return Readiness::Unavailable {
+                code: "node_unavailable",
+                message,
+            };
+        }
+    }
+
+    let token = match config.token_file.as_deref() {
+        Some(path) => match read_node_token(path) {
+            Ok(token) => Some(token),
+            Err(message) => {
+                return Readiness::Unavailable {
+                    code: "node_unavailable",
+                    message,
+                };
+            }
+        },
+        None => None,
+    };
+
+    let balances = match get_json(
+        &url,
+        "/api/wallets/balances",
+        token.as_deref().map(String::as_str),
+    ) {
+        Ok((200, value)) => value,
+        Ok((status, _)) if status == 401 || status == 403 => {
+            return Readiness::Unavailable {
+                code: "node_unavailable",
+                message: "DKG node rejected the configured token".to_owned(),
+            };
+        }
+        Ok((status, _)) => {
+            return Readiness::Unavailable {
+                code: "node_unavailable",
+                message: format!("DKG node balances endpoint returned HTTP {status}"),
+            };
+        }
+        Err(message) => {
+            return Readiness::Unavailable {
+                code: "node_unavailable",
+                message,
+            };
+        }
+    };
+
+    let entries = balances
+        .get("balances")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let eth = sum_balance(&entries, "eth");
+    let trac = sum_balance(&entries, "trac");
+    let symbol = balances
+        .get("symbol")
+        .and_then(Value::as_str)
+        .unwrap_or("TRAC");
+
+    if eth <= 0.0 || trac <= 0.0 {
+        Readiness::FundingRequired {
+            message: format!(
+                "DKG node wallets hold {eth} ETH and {trac} {symbol}; fund the node before running this job"
+            ),
+        }
+    } else {
+        Readiness::Ready
+    }
+}
+
+fn sum_balance(entries: &[Value], field: &str) -> f64 {
+    entries
+        .iter()
+        .filter_map(|entry| {
+            let value = entry.get(field)?;
+            value
+                .as_str()
+                .and_then(|text| text.parse::<f64>().ok())
+                .or_else(|| value.as_f64())
+        })
+        .sum()
+}
+
+fn read_node_token(path: &std::path::Path) -> Result<Zeroizing<String>, String> {
+    let contents = fs::read_to_string(path)
+        .map_err(|_| "configured node token file cannot be read".to_owned())?;
+    let token = contents
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty() && !line.starts_with('#'))
+        .ok_or_else(|| "configured node token file is empty".to_owned())?;
+    Ok(Zeroizing::new(token.to_owned()))
+}
+
+struct HttpUrl {
+    host: String,
+    port: u16,
+    prefix: String,
+}
+
+impl HttpUrl {
+    fn parse(raw: &str) -> Result<Self, String> {
+        let raw = raw.trim().trim_end_matches('/');
+        let rest = if let Some(rest) = raw.strip_prefix("http://") {
+            rest
+        } else if raw.starts_with("https://") {
+            return Err(
+                "this build probes http DKG nodes only; configure a local http node".to_owned(),
+            );
+        } else {
+            return Err("node URL must start with http://".to_owned());
+        };
+
+        let (authority, prefix) = match rest.split_once('/') {
+            Some((authority, path)) => (authority, format!("/{path}")),
+            None => (rest, String::new()),
+        };
+        if authority.is_empty() || authority.contains('@') {
+            return Err("node URL has an invalid authority".to_owned());
+        }
+
+        let (host, port) = if let Some(stripped) = authority.strip_prefix('[') {
+            let (host, after) = stripped
+                .split_once(']')
+                .ok_or_else(|| "node URL has an invalid IPv6 host".to_owned())?;
+            let port = match after.strip_prefix(':') {
+                Some(port) => port
+                    .parse::<u16>()
+                    .map_err(|_| "node URL has an invalid port".to_owned())?,
+                None if after.is_empty() => 80,
+                None => return Err("node URL has an invalid IPv6 authority".to_owned()),
+            };
+            (host.to_owned(), port)
+        } else {
+            match authority.rsplit_once(':') {
+                Some((host, port)) => (
+                    host.to_owned(),
+                    port.parse::<u16>()
+                        .map_err(|_| "node URL has an invalid port".to_owned())?,
+                ),
+                None => (authority.to_owned(), 80),
+            }
+        };
+
+        if host.is_empty() {
+            return Err("node URL has an empty host".to_owned());
+        }
+
+        Ok(Self { host, port, prefix })
+    }
+
+    fn socket_addrs(&self) -> Result<Vec<SocketAddr>, String> {
+        (self.host.as_str(), self.port)
+            .to_socket_addrs()
+            .map(|addrs| addrs.collect())
+            .map_err(|_| "DKG node host cannot be resolved".to_owned())
+    }
+}
+
+fn get_json(url: &HttpUrl, route: &str, token: Option<&str>) -> Result<(u16, Value), String> {
+    let addrs = url.socket_addrs()?;
+    let mut stream = None;
+    for addr in addrs {
+        if let Ok(candidate) = TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT) {
+            stream = Some(candidate);
+            break;
+        }
+    }
+    let mut stream = stream.ok_or_else(|| "DKG node is unreachable".to_owned())?;
+    let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
+    let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
+
+    let path = format!("{}{route}", url.prefix);
+    let host_header = if url.port == 80 {
+        url.host.clone()
+    } else {
+        format!("{}:{}", url.host, url.port)
+    };
+    let mut request = format!(
+        "GET {path} HTTP/1.1\r\nHost: {host_header}\r\nAccept: application/json\r\nConnection: close\r\n"
+    );
+    if let Some(token) = token {
+        request.push_str("Authorization: Bearer ");
+        request.push_str(token);
+        request.push_str("\r\n");
+    }
+    request.push_str("\r\n");
+
+    stream
+        .write_all(request.as_bytes())
+        .map_err(|_| "DKG node request could not be sent".to_owned())?;
+
+    let mut response = Vec::new();
+    let mut buffer = [0_u8; 8192];
+    loop {
+        match stream.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(read) => {
+                if response.len() + read > MAX_RESPONSE_BYTES {
+                    return Err("DKG node response exceeded the size limit".to_owned());
+                }
+                response.extend_from_slice(&buffer[..read]);
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => return Err("DKG node response could not be read".to_owned()),
+        }
+    }
+
+    parse_response(&response)
+}
+
+fn parse_response(response: &[u8]) -> Result<(u16, Value), String> {
+    let header_end = response
+        .windows(4)
+        .position(|window| window == b"\r\n\r\n")
+        .ok_or_else(|| "DKG node returned a malformed HTTP response".to_owned())?;
+    let header = String::from_utf8_lossy(&response[..header_end]);
+    let body = &response[header_end + 4..];
+
+    let mut lines = header.lines();
+    let status_line = lines
+        .next()
+        .ok_or_else(|| "DKG node returned an empty HTTP response".to_owned())?;
+    let status = status_line
+        .split_whitespace()
+        .nth(1)
+        .and_then(|code| code.parse::<u16>().ok())
+        .ok_or_else(|| "DKG node returned an invalid HTTP status".to_owned())?;
+
+    let mut content_length = None;
+    let mut chunked = false;
+    for line in lines {
+        let Some((name, value)) = line.split_once(':') else {
+            continue;
+        };
+        let name = name.trim();
+        let value = value.trim();
+        if name.eq_ignore_ascii_case("content-length") {
+            content_length = value.parse::<usize>().ok();
+        } else if name.eq_ignore_ascii_case("transfer-encoding")
+            && value.eq_ignore_ascii_case("chunked")
+        {
+            chunked = true;
+        }
+    }
+
+    let body = if chunked {
+        decode_chunked(body)?
+    } else if let Some(length) = content_length {
+        if length > body.len() {
+            return Err("DKG node response is truncated".to_owned());
+        }
+        body[..length].to_vec()
+    } else {
+        body.to_vec()
+    };
+
+    if body.is_empty() {
+        return Ok((status, Value::Null));
+    }
+    let value = serde_json::from_slice(&body)
+        .map_err(|_| "DKG node returned a non-JSON response".to_owned())?;
+    Ok((status, value))
+}
+
+fn decode_chunked(body: &[u8]) -> Result<Vec<u8>, String> {
+    let mut output = Vec::new();
+    let mut rest = body;
+    loop {
+        let line_end = rest
+            .windows(2)
+            .position(|window| window == b"\r\n")
+            .ok_or_else(|| "DKG node sent a malformed chunked response".to_owned())?;
+        let size_text = String::from_utf8_lossy(&rest[..line_end]);
+        let size = usize::from_str_radix(size_text.trim(), 16)
+            .map_err(|_| "DKG node sent an invalid chunk size".to_owned())?;
+        rest = &rest[line_end + 2..];
+        if size == 0 {
+            return Ok(output);
+        }
+        if rest.len() < size + 2 {
+            return Err("DKG node sent a truncated chunk".to_owned());
+        }
+        output.extend_from_slice(&rest[..size]);
+        rest = &rest[size + 2..];
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{HttpUrl, decode_chunked, parse_response};
+
+    #[test]
+    fn parses_http_urls() {
+        let url = HttpUrl::parse("http://127.0.0.1:9200").unwrap();
+        assert_eq!(url.host, "127.0.0.1");
+        assert_eq!(url.port, 9200);
+        assert_eq!(url.prefix, "");
+
+        let url = HttpUrl::parse("http://localhost:9200/base/").unwrap();
+        assert_eq!(url.prefix, "/base");
+
+        assert!(HttpUrl::parse("https://node.example").is_err());
+        assert!(HttpUrl::parse("ftp://node.example").is_err());
+    }
+
+    #[test]
+    fn parses_content_length_and_chunked_responses() {
+        let response = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 11\r\n\r\n{\"ok\":true}";
+        let (status, value) = parse_response(response).unwrap();
+        assert_eq!(status, 200);
+        assert_eq!(value["ok"], true);
+
+        let chunked =
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\n{\"a\":\r\n2\r\n1}\r\n0\r\n\r\n";
+        let (_, value) = parse_response(chunked).unwrap();
+        assert_eq!(value["a"], 1);
+    }
+
+    #[test]
+    fn rejects_truncated_chunks() {
+        assert!(decode_chunked(b"5\r\nab").is_err());
+    }
+}

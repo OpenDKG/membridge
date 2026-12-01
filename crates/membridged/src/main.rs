@@ -1,12 +1,143 @@
-//! Daemon entry point.
-//!
-//! Phase 0 intentionally stops at the storage/conformance spikes. This binary
-//! exists so the workspace, packaging and CI shape are real from day one; the
-//! hardened loopback HTTP server is Phase 1 work and must not be merged before
-//! Gate 0.1 and Gate 0.2 are signed off.
+//! `membridged` entry point: local-first encrypted memory daemon.
 
-fn main() {
-    println!("membridged {} (phase 0 scaffold)", membridge::VERSION);
-    println!("Gate 0.2 spike: cargo run --release --bin gate02");
-    println!("Status: not serving HTTP until Phase 0 exit gates pass.");
+use std::fs;
+use std::io::Write;
+use std::net::TcpListener;
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::sync::Arc;
+
+use anyhow::{Context, Result};
+use clap::{Args, Parser, Subcommand};
+use membridge::daemon::{self, State};
+use membridge::db::Database;
+use membridge::keystore::{self, Paths};
+use membridge::node::NodeConfig;
+use serde_json::json;
+
+#[derive(Debug, Parser)]
+#[command(
+    name = "membridged",
+    version,
+    about = "Local-first encrypted memory daemon"
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Start the loopback HTTP daemon.
+    Serve(ServeArgs),
+    /// Create the encrypted store and apply migrations without serving.
+    Init(DataArgs),
+    /// Show key and database locations without revealing key material.
+    KeyStatus(DataArgs),
+}
+
+#[derive(Debug, Args)]
+struct DataArgs {
+    /// Data directory. Defaults to %LOCALAPPDATA%\membridge on Windows.
+    #[arg(long)]
+    data_dir: Option<PathBuf>,
+}
+
+#[derive(Debug, Args)]
+struct ServeArgs {
+    /// Data directory. Defaults to %LOCALAPPDATA%\membridge on Windows.
+    #[arg(long)]
+    data_dir: Option<PathBuf>,
+
+    /// Loopback port. Use 0 to let the OS choose one.
+    #[arg(long, default_value_t = 47192)]
+    port: u16,
+
+    /// Optional DKG V10 node base URL. Without it, share/publish queue as node_unavailable.
+    #[arg(long)]
+    node_url: Option<String>,
+
+    /// Optional file containing the DKG node bearer token.
+    #[arg(long)]
+    node_token_file: Option<PathBuf>,
+}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("membridged: {error:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> Result<()> {
+    let cli = Cli::parse();
+    match cli.command {
+        Command::Serve(args) => serve(args),
+        Command::Init(args) => init(&args),
+        Command::KeyStatus(args) => key_status(&args),
+    }
+}
+
+fn serve(args: ServeArgs) -> Result<()> {
+    let paths = Paths::resolve(args.data_dir.as_deref()).context("resolve data directory")?;
+    let key = keystore::load_or_create_key(&paths).context("open DPAPI database key")?;
+    let database = Database::open(&paths.db_path, &key).context("open encrypted store")?;
+    let token = keystore::create_session_token(&paths).context("create session token")?;
+
+    let listener = TcpListener::bind(("127.0.0.1", args.port)).context("bind loopback listener")?;
+    let port = listener
+        .local_addr()
+        .context("read listener address")?
+        .port();
+    let node = NodeConfig::new(args.node_url, args.node_token_file);
+
+    write_session_file(&paths, port)?;
+    let state = Arc::new(State::new(database, token, port, node));
+
+    println!("membridged {}", membridge::VERSION);
+    println!("data dir: {}", paths.data_dir.display());
+    println!("database: {}", paths.db_path.display());
+    println!("token file: {}", paths.token_path.display());
+    println!("listening: http://127.0.0.1:{port}");
+    std::io::stdout().flush().ok();
+
+    daemon::serve(listener, state).context("run loopback HTTP daemon")
+}
+
+fn init(args: &DataArgs) -> Result<()> {
+    let paths = Paths::resolve(args.data_dir.as_deref()).context("resolve data directory")?;
+    let key = keystore::load_or_create_key(&paths).context("open DPAPI database key")?;
+    let _database = Database::open(&paths.db_path, &key).context("open encrypted store")?;
+
+    println!("initialized: {}", paths.db_path.display());
+    println!("key file: {}", paths.key_path.display());
+    Ok(())
+}
+
+fn key_status(args: &DataArgs) -> Result<()> {
+    let paths = Paths::resolve(args.data_dir.as_deref()).context("resolve data directory")?;
+    println!("data dir: {}", paths.data_dir.display());
+    println!("database: {}", paths.db_path.display());
+    println!("key file: {}", paths.key_path.display());
+    println!("key present: {}", paths.key_path.exists());
+    println!("database present: {}", paths.db_path.exists());
+    Ok(())
+}
+
+fn write_session_file(paths: &Paths, port: u16) -> Result<()> {
+    let session = json!({
+        "baseUrl": format!("http://127.0.0.1:{port}"),
+        "tokenFile": paths.token_path.display().to_string(),
+        "pid": std::process::id(),
+        "version": membridge::VERSION,
+    });
+    fs::write(
+        &paths.session_path,
+        format!("{}\n", serde_json::to_string_pretty(&session)?),
+    )
+    .with_context(|| format!("write {}", paths.session_path.display()))?;
+    Ok(())
 }
