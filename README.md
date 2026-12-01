@@ -9,11 +9,12 @@ an explicit `share` or `publish` request.
 
 ## Status
 
-Phase 1 local-first slice 1 is implemented: encrypted store migrations, DPAPI
+Phase 1 local-first slices are implemented: encrypted store migrations, DPAPI
 key bootstrap, RFC 8785 content hashes, `remember`/`find`, the loopback HTTP
-daemon, durable share/publish intake and the real TypeScript SDK. The daemon
-works without a funded DKG node; live publish remains an optional integration
-gate and is never reported as a success without a real UAL.
+daemon, durable share/publish intake, offline export, the real TypeScript SDK
+and the five-tool MCP stdio adapter. The daemon works without a funded DKG
+node; live publish remains an optional integration gate and is never reported
+as a success without a real UAL.
 
 | Gate | Status |
 |---|---|
@@ -48,6 +49,7 @@ EIP-712 signing, publish relay, auto-updater.
 - [Architecture](docs/ARCHITECTURE.md)
 - [Security and privacy model](docs/SECURITY.md)
 - [Five-call contract](docs/API_CONTRACT.md)
+- [MCP adapter](docs/MCP.md)
 - [DKG V10 compatibility](docs/DKG_V10_COMPAT.md)
 - [Phase 0 report](docs/PHASE_0_REPORT.md)
 - [Phase 0 verification plan](docs/PHASE_0_TEST_PLAN.md)
@@ -91,6 +93,7 @@ cargo build --workspace
 npm --prefix sdks/ts install
 npm --prefix sdks/ts run build
 npm --prefix sdks/ts run test:integration
+npm --prefix sdks/ts run test:mcp
 ```
 
 Full local verification, including the Gate 0.2 spike:

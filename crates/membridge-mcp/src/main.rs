@@ -1,11 +1,21 @@
-//! MCP stdio adapter scaffold.
+//! MCP stdio adapter for the membridge five-call memory contract.
 //!
-//! The production adapter is Phase 4. It will expose exactly five tools:
-//! `memory_remember`, `memory_find`, `memory_share`, `memory_publish` and
-//! `memory_job`, proxying to the local daemon. It must never mirror the DKG
-//! node's 33-tool surface.
+//! Exactly five tools are exposed: `memory_remember`, `memory_find`,
+//! `memory_share`, `memory_publish` and `memory_job`. The adapter never mirrors
+//! the DKG node's tool surface. It only talks to the local daemon over loopback
+//! HTTP and never opens the encrypted database.
+
+mod client;
+mod server;
+
+use std::io::{self, BufRead, Write};
+use std::path::PathBuf;
+use std::process::ExitCode;
 
 use clap::Parser;
+
+use crate::client::HttpDaemonClient;
+use crate::server::McpServer;
 
 #[derive(Debug, Parser)]
 #[command(name = "membridge-mcp", version, about = "membridge MCP stdio adapter")]
@@ -13,17 +23,51 @@ struct Args {
     /// Base URL of the local membridged HTTP API.
     #[arg(long, default_value = "http://127.0.0.1:47192")]
     base_url: String,
+
+    /// File containing the per-session bearer token.
+    #[arg(long)]
+    token_file: Option<PathBuf>,
 }
 
-fn main() {
+fn main() -> ExitCode {
     let args = Args::parse();
+    let client = match HttpDaemonClient::new(&args.base_url, args.token_file.as_deref()) {
+        Ok(client) => client,
+        Err(error) => {
+            eprintln!("membridge-mcp: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+
     eprintln!(
-        "membridge-mcp {} (phase 0 scaffold)",
-        env!("CARGO_PKG_VERSION")
+        "membridge-mcp {} (five tools, daemon {})",
+        env!("CARGO_PKG_VERSION"),
+        args.base_url
     );
-    eprintln!("target daemon: {}", args.base_url);
-    eprintln!(
-        "tools planned: memory_remember, memory_find, memory_share, memory_publish, memory_job"
-    );
-    eprintln!("status: stdio server starts in Phase 4 after the daemon contract is verified");
+
+    let server = McpServer::new(client);
+    let stdin = io::stdin();
+    let mut stdout = io::stdout().lock();
+
+    for line in stdin.lock().lines() {
+        let line = match line {
+            Ok(line) => line,
+            Err(_) => break,
+        };
+        if let Some(response) = server.handle_line(&line) {
+            match serde_json::to_string(&response) {
+                Ok(encoded) => {
+                    if writeln!(stdout, "{encoded}").is_err() || stdout.flush().is_err() {
+                        break;
+                    }
+                }
+                Err(error) => {
+                    eprintln!("membridge-mcp: response serialization failed: {error}");
+                    break;
+                }
+            }
+        }
+    }
+
+    ExitCode::SUCCESS
 }

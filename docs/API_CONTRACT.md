@@ -138,6 +138,8 @@ The N-Quads form encodes the data object as an `rdf:JSON` typed literal.
 
 ## MCP mapping
 
+`membridge-mcp` implements this table over MCP stdio with exactly five tools:
+
 | MCP tool | Contract call |
 |---|---|
 | `memory_remember` | `remember` |
@@ -145,6 +147,8 @@ The N-Quads form encodes the data object as an `rdf:JSON` typed literal.
 | `memory_share` | `share` |
 | `memory_publish` | `publish` |
 | `memory_job` | `getJob` |
+
+Setup, token discovery and error shapes are in [MCP.md](MCP.md).
 
 ## Invariants
 

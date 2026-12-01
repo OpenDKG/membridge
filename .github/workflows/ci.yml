@@ -53,6 +53,10 @@ jobs:
         working-directory: sdks/ts
         run: npm run test:integration
 
+      - name: MCP integration
+        working-directory: sdks/ts
+        run: npm run test:mcp
+
       - name: Gate 0.2 spike
         run: cargo run --release --bin gate02 -- --work-dir artifacts/gate02
 
@@ -80,6 +84,9 @@ jobs:
 
       - name: Check SDK integration syntax
         run: node --check sdks/ts/test/integration.mjs
+
+      - name: Check MCP integration syntax
+        run: node --check sdks/ts/test/mcp.mjs
 
       - name: Install SDK dependencies
         working-directory: sdks/ts

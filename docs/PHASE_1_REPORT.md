@@ -95,6 +95,20 @@ Routes:
   and the data object as an `rdf:JSON` typed literal.
 - Export never contacts a node and never creates or mutates a job.
 
+### 6. MCP stdio adapter
+
+- `membridge-mcp` exposes exactly five tools: `memory_remember`, `memory_find`,
+  `memory_share`, `memory_publish`, `memory_job`.
+- Newline-delimited JSON-RPC 2.0 over stdio; diagnostics go to stderr only.
+- The adapter reads the per-session token from `--token-file`,
+  `MEMBRIDGE_TOKEN`, `MEMBRIDGE_TOKEN_FILE` or the default session file. It
+  never prints the token.
+- Loopback-only daemon URL, structured tool errors with `isError: true`,
+  `INVALID_ARGUMENTS`, `UNKNOWN_TOOL` and daemon error codes.
+- It does not link SQLite and does not mirror the DKG tool surface.
+
+Setup and tool schemas: [MCP.md](MCP.md).
+
 ## Verification
 
 Run on Windows 11 MSVC on 2026-12-01:
@@ -103,10 +117,11 @@ Run on Windows 11 MSVC on 2026-12-01:
 |---|---|
 | `cargo fmt --all -- --check` | PASS |
 | `cargo clippy --workspace --all-targets -- -D warnings` | PASS |
-| `cargo test --workspace` | PASS — 31 tests |
+| `cargo test --workspace` | PASS — 38 tests |
 | `cargo build --release --workspace` | PASS |
 | `npm --prefix sdks/ts run build` | PASS |
 | `npm --prefix sdks/ts run test:integration` | PASS — 20 checks |
+| `npm --prefix sdks/ts run test:mcp` | PASS — 10 checks |
 
 The integration suite uses two small mock node servers only to exercise the
 daemon's readiness probe (`funding_required`, `queued`). They are labelled test
@@ -120,7 +135,6 @@ fixtures; they are not conformance evidence and Gate 0.1 remains OPEN.
   metadata is not fetched before enqueue. This lands with the worker.
 - **Baseline snapshots:** no snapshot tables or verifier yet; `find` reports
   `rulesStatus: "stale"` rather than claiming fresh rules.
-- **MCP stdio adapter.**
 - **HTTPS node probing:** the readiness probe supports `http://` nodes only.
   Remote HTTPS support belongs to the Phase 3 bridge.
 - **Key export/recovery CLI.**
@@ -132,6 +146,5 @@ fixtures; they are not conformance evidence and Gate 0.1 remains OPEN.
    `node_unavailable` / `funding_required` durable. This needs the live gate
    evidence before any publish step can be claimed correct.
 2. `expectedAccessPolicy` pre-flight and node metadata reads.
-3. MCP stdio adapter with exactly five tools.
-4. Snapshot manifests/verifier.
-5. Re-run live conformance only when a funded node is available.
+3. Snapshot manifests/verifier.
+4. Re-run live conformance only when a funded node is available.
