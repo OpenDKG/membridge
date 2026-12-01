@@ -61,6 +61,10 @@ jobs:
         working-directory: sdks/ts
         run: npm run test:worker
 
+      - name: Signed snapshot integration
+        working-directory: sdks/ts
+        run: npm run test:snapshot
+
       - name: Gate 0.2 spike
         run: cargo run --release --bin gate02 -- --work-dir artifacts/gate02
 
@@ -97,6 +101,9 @@ jobs:
 
       - name: Check worker integration syntax
         run: node --check sdks/ts/test/worker.mjs
+
+      - name: Check snapshot integration syntax
+        run: node --check sdks/ts/test/snapshot.mjs
 
       - name: Install SDK dependencies
         working-directory: sdks/ts

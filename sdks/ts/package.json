@@ -21,7 +21,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test:integration": "node test/integration.mjs",
     "test:mcp": "node test/mcp.mjs",
-    "test:worker": "node test/worker.mjs"
+    "test:worker": "node test/worker.mjs",
+    "test:snapshot": "node test/snapshot.mjs"
   },
   "engines": {
     "node": ">=22.13.0"
