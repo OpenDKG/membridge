@@ -58,6 +58,7 @@ foreach ($part in $parts) {
     }
 }
 $msiVersion = $parts -join '.'
+$productName = if ($Version -match '-demo') { 'membridge (demo)' } else { 'membridge' }
 
 function Resolve-WixTool([string]$name) {
     if ($WixBin) {
@@ -89,11 +90,11 @@ try {
     $productWxs = @"
 <?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="*" Name="membridge" Language="1033" Version="$msiVersion" Manufacturer="OpenDKG" UpgradeCode="$UpgradeCode">
+  <Product Id="*" Name="$productName" Language="1033" Version="$msiVersion" Manufacturer="OpenDKG" UpgradeCode="$UpgradeCode">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" />
     <MajorUpgrade DowngradeErrorMessage="A newer version of membridge is already installed." />
     <MediaTemplate EmbedCab="yes" />
-    <Feature Id="ProductFeature" Title="membridge" Level="1">
+    <Feature Id="ProductFeature" Title="$productName" Level="1">
       <ComponentGroupRef Id="ProductComponents" />
     </Feature>
   </Product>

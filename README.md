@@ -73,6 +73,7 @@ snapshots and Linux passphrase fallback v1.1 slices are implemented.
 - [Phase 2 report](docs/PHASE_2_REPORT.md)
 - [Windows release and packaging](docs/RELEASE.md)
 - [Code signing policy](docs/CODE_SIGNING.md)
+- [Verifying a release](docs/VERIFYING_RELEASES.md)
 - [Axiom integration handoff](docs/AXIOM_INTEGRATION.md)
 - [Client-side EIP-712 signing](docs/CLIENT_SIGNING.md)
 - [Linux build and passphrase key](docs/LINUX.md)
@@ -153,7 +154,7 @@ Pop-Location
 Windows release package:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts/package.ps1 -Version 0.1.0
+powershell -ExecutionPolicy Bypass -File scripts/package.ps1 -Version 0.1.0-demo
 ```
 
 The package includes `SHA256SUMS.txt` and `update-manifest.json`; pass
@@ -166,6 +167,14 @@ Full local verification, including the Gate 0.2 spike:
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/verify.ps1
 ```
+
+## Demo builds
+
+The first published builds are `0.1.0-demo` pre-releases. They are unsigned and
+intended for evaluation; Windows may show "Unknown publisher". Verify the hashes
+and provenance before running them, as described in
+[docs/VERIFYING_RELEASES.md](docs/VERIFYING_RELEASES.md). Production signing is
+pending the SignPath Foundation application.
 
 ## Code signing policy
 

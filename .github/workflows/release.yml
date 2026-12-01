@@ -151,6 +151,8 @@ jobs:
           $files = Get-ChildItem artifacts/release -Recurse -File |
               Where-Object { $_.Name -match '\.zip$|\.msi$|update-manifest\.json$|update-manifest\.sig$|SHA256SUMS\.txt$' } |
               ForEach-Object { $_.FullName }
-          gh release create '${{ github.ref_name }}' @files `
-              --title "membridge $env:VERSION" `
-              --generate-notes
+          $releaseArgs = @('release', 'create', '${{ github.ref_name }}') + $files + @('--title', "membridge $env:VERSION", '--generate-notes')
+          if ($env:VERSION -match '-') {
+              $releaseArgs += '--prerelease'
+          }
+          gh @releaseArgs

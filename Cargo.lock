@@ -1339,7 +1339,7 @@ checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
 
 [[package]]
 name = "membridge-mcp"
-version = "0.0.0"
+version = "0.1.0-demo"
 dependencies = [
  "clap",
  "serde",
@@ -1349,7 +1349,7 @@ dependencies = [
 
 [[package]]
 name = "membridge-sign"
-version = "0.0.0"
+version = "0.1.0-demo"
 dependencies = [
  "anyhow",
  "clap",
@@ -1369,7 +1369,7 @@ dependencies = [
 
 [[package]]
 name = "membridge-sqlite3mc-sys"
-version = "0.0.0"
+version = "0.1.0-demo"
 dependencies = [
  "cc",
  "sqlite3mc-src",
@@ -1377,7 +1377,7 @@ dependencies = [
 
 [[package]]
 name = "membridged"
-version = "0.0.0"
+version = "0.1.0-demo"
 dependencies = [
  "anyhow",
  "argon2",

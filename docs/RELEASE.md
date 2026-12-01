@@ -22,6 +22,19 @@ artifacts/release/membridge-<version>-win-x64/
   update-manifest.json
 ```
 
+## Demo releases
+
+Early builds use a `-demo` suffix, for example `0.1.0-demo`. The suffix stays in
+the zip and MSI file names, the MSI product name becomes `membridge (demo)`, and
+the release workflow marks the GitHub release as a pre-release. Demo builds are
+unsigned; see [VERIFYING_RELEASES.md](VERIFYING_RELEASES.md) for the expected
+SmartScreen prompt and verification steps.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/package.ps1 -Version 0.1.0-demo
+powershell -ExecutionPolicy Bypass -File scripts/msi.ps1 -Version 0.1.0-demo
+```
+
 The manifest is **unsigned by default**. To sign it with an offline Ed25519
 release key:
 
@@ -202,6 +215,11 @@ gh attestation verify artifacts\release\membridge-0.1.0-win-x64.zip --repo OpenD
 
 The package includes the Python SDK under `python-sdk/`; install it with
 `pip install .\python-sdk`.
+
+Users should verify the SHA-256 hashes, the optional Ed25519 manifest signature
+and GitHub build provenance before running an unsigned release. See
+[VERIFYING_RELEASES.md](VERIFYING_RELEASES.md) for the commands and the expected
+SmartScreen prompt.
 
 The zip is portable. For a current-user install:
 

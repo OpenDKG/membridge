@@ -92,7 +92,9 @@ it. The SDK and MCP adapter do not contact third-party services on their own.
 - The repository must be public and contain a release before applying.
 - Until signing is active, releases are unsigned and `SHA256SUMS.txt` plus the
   Ed25519 update manifest are the integrity baseline. GitHub build provenance
-  attestations are enabled for public releases.
+  attestations are enabled for public releases. Users should follow
+  [VERIFYING_RELEASES.md](VERIFYING_RELEASES.md) and expect the SmartScreen
+  "Unknown publisher" prompt.
 
 ## Applying
 
