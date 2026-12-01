@@ -28,8 +28,8 @@ verified, so both Phase 0 gates are green.
 - Client-side EIP-712 `AuthorAttestation` typed-data parity, direct finalize
   signing, public RDFC-1.0 blank-node Merkle parity, private-partition
   skolemization and public/private commitment composition are implemented.
-- Linux build/test CI and Argon2id passphrase key fallback landed; Secret
-  Service keyring remains future work.
+- Linux build/test CI, Argon2id passphrase fallback and Secret Service keyring
+  backend landed.
 - Issue `OpenDKG/membridge#5` is resolved and closed.
 - Repository: `D:\Websites\Software\DKG Edge Lite`, branch `main`.
 
@@ -103,8 +103,7 @@ Next priority order:
 
 1. **Release-operator certificate** — provide the OV/EV Authenticode PFX secret
    and optionally an MSI; the signing/packaging code is already in place.
-2. **Remaining v1.1 deferrals** — Secret Service keyring and live private-quad
-   publish evidence.
+2. **Remaining v1.1 deferrals** — live private-quad publish evidence.
 
 Acceptance for the local-first slice:
 

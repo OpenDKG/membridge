@@ -65,6 +65,9 @@ pub enum KeyError {
 
     #[error("the encrypted passphrase key file is malformed")]
     MalformedPassphraseKey,
+
+    #[error("Secret Service keyring error: {0}")]
+    Keyring(String),
 }
 
 /// Resolved paths under the membridge data directory.
@@ -181,9 +184,98 @@ fn read_key(path: &Path) -> Result<Zeroizing<Vec<u8>>, KeyError> {
     Ok(key)
 }
 
-/// Unix fallback: Argon2id-derived ChaCha20-Poly1305 key file.
+/// Unix key backend selection.
+#[cfg(unix)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyBackend {
+    SecretService,
+    Passphrase,
+}
+
+#[cfg(unix)]
+pub fn backend_name(paths: &Paths) -> &'static str {
+    match key_backend(paths) {
+        KeyBackend::SecretService => "secret-service",
+        KeyBackend::Passphrase => "passphrase",
+    }
+}
+
+#[cfg(windows)]
+pub fn backend_name(_paths: &Paths) -> &'static str {
+    "dpapi"
+}
+
+#[cfg(unix)]
+fn key_backend(paths: &Paths) -> KeyBackend {
+    match std::env::var("MEMBRIDGE_KEY_BACKEND")
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "secret-service" | "keyring" => KeyBackend::SecretService,
+        "passphrase" => KeyBackend::Passphrase,
+        _ => auto_backend(paths),
+    }
+}
+
+/// An existing passphrase key file keeps that backend unless one is selected
+/// explicitly, so an upgrade does not strand a database behind a different key.
+#[cfg(unix)]
+fn auto_backend(paths: &Paths) -> KeyBackend {
+    if passphrase_configured() || paths.passphrase_key_path.exists() {
+        KeyBackend::Passphrase
+    } else {
+        KeyBackend::SecretService
+    }
+}
+
+#[cfg(unix)]
+fn passphrase_configured() -> bool {
+    std::env::var("MEMBRIDGE_PASSPHRASE")
+        .map(|value| !value.trim().is_empty())
+        .unwrap_or(false)
+        || std::env::var_os("MEMBRIDGE_PASSPHRASE_FILE")
+            .is_some_and(|path| Path::new(&path).exists())
+}
+
+/// Unix key bootstrap: Secret Service by default, Argon2id passphrase fallback.
 #[cfg(unix)]
 pub fn load_or_create_key(paths: &Paths) -> Result<Zeroizing<Vec<u8>>, KeyError> {
+    match key_backend(paths) {
+        KeyBackend::SecretService => load_or_create_secret_service_key(paths),
+        KeyBackend::Passphrase => load_or_create_passphrase_key(paths),
+    }
+}
+
+#[cfg(unix)]
+fn load_or_create_secret_service_key(paths: &Paths) -> Result<Zeroizing<Vec<u8>>, KeyError> {
+    let entry = keyring::Entry::new("membridge", "database-key-v1")
+        .map_err(|error| KeyError::Keyring(error.to_string()))?;
+    match entry.get_secret() {
+        Ok(secret) => {
+            if secret.len() != 32 {
+                return Err(KeyError::WrongKeyLength(secret.len()));
+            }
+            Ok(Zeroizing::new(secret))
+        }
+        Err(error) => {
+            if paths.db_path.exists() {
+                return Err(KeyError::Keyring(format!(
+                    "no database key in Secret Service for an existing database: {error}"
+                )));
+            }
+            let mut generated = Zeroizing::new(vec![0_u8; 32]);
+            rand::rng().fill_bytes(generated.as_mut_slice());
+            entry
+                .set_secret(generated.as_slice())
+                .map_err(|error| KeyError::Keyring(error.to_string()))?;
+            Ok(generated)
+        }
+    }
+}
+
+#[cfg(unix)]
+fn load_or_create_passphrase_key(paths: &Paths) -> Result<Zeroizing<Vec<u8>>, KeyError> {
     let passphrase = read_passphrase()?;
     if paths.passphrase_key_path.exists() {
         let blob = fs::read(&paths.passphrase_key_path)?;
@@ -333,16 +425,33 @@ pub fn restore_recovery(paths: &Paths, recovery_file: &Path, force: bool) -> Res
     Ok(())
 }
 
-/// Read a recovery artifact and re-wrap it with the Linux passphrase key.
+/// Read a recovery artifact and store it in the selected Linux backend.
 #[cfg(unix)]
 pub fn restore_recovery(paths: &Paths, recovery_file: &Path, force: bool) -> Result<(), KeyError> {
-    if paths.passphrase_key_path.exists() && !force {
-        return Err(KeyError::KeyExists(paths.passphrase_key_path.clone()));
-    }
     let key = read_recovery_file(recovery_file)?;
-    let passphrase = read_passphrase()?;
-    let wrapped = wrap_key_with_passphrase(key.as_slice(), passphrase.as_str())?;
-    write_private_file(&paths.passphrase_key_path, &wrapped)?;
+    match key_backend(paths) {
+        KeyBackend::SecretService => {
+            let entry = keyring::Entry::new("membridge", "database-key-v1")
+                .map_err(|error| KeyError::Keyring(error.to_string()))?;
+            if entry.get_secret().is_ok() && !force {
+                return Err(KeyError::Keyring(
+                    "database key already exists in Secret Service; pass --force to replace"
+                        .to_owned(),
+                ));
+            }
+            entry
+                .set_secret(key.as_slice())
+                .map_err(|error| KeyError::Keyring(error.to_string()))?;
+        }
+        KeyBackend::Passphrase => {
+            if paths.passphrase_key_path.exists() && !force {
+                return Err(KeyError::KeyExists(paths.passphrase_key_path.clone()));
+            }
+            let passphrase = read_passphrase()?;
+            let wrapped = wrap_key_with_passphrase(key.as_slice(), passphrase.as_str())?;
+            write_private_file(&paths.passphrase_key_path, &wrapped)?;
+        }
+    }
     Ok(())
 }
 

@@ -190,8 +190,8 @@ atomic upsert/delete application; `membridge-sign` has a generic EIP-712
 secp256k1 signing primitive with live V10 `AuthorAttestation` digest parity,
 public RDFC-1.0 blank-node Merkle parity, private-partition skolemization,
 public/private commitment composition and `eip712-sign-finalize` for signing a
-node seal; and Linux uses an Argon2id passphrase key fallback with CI
-build/test coverage.
+node seal; and Linux uses Secret Service or an Argon2id passphrase fallback
+with CI build/test coverage.
 
 ## Verification
 

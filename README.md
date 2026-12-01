@@ -28,8 +28,9 @@ A dependency-free Python SDK is available under
 passphrase key fallback, and client-side EIP-712 signing with verified V10
 `AuthorAttestation` typed-data parity, direct finalize signing, V10 public
 RDFC-1.0 blank-node canonicalization, private-partition skolemization and
-public/private commitment composition are implemented. Secret Service keyring
-support and live private-quad evidence remain v1.1 work.
+public/private commitment composition are implemented. Linux Secret Service
+keyring support is implemented with the Argon2id passphrase fallback; live
+private-quad publish evidence remains v1.1 work.
 
 | Gate | Status |
 |---|---|

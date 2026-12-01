@@ -265,7 +265,11 @@ fn doctor(args: &DoctorArgs) -> Result<()> {
             push(
                 "key",
                 "pass",
-                format!("present at {}", paths.active_key_path().display()),
+                format!(
+                    "{} at {}",
+                    keystore::backend_name(&paths),
+                    key_location(&paths)
+                ),
             );
             key
         }
@@ -382,6 +386,8 @@ fn serve(args: ServeArgs) -> Result<()> {
     println!("membridged {}", membridge::VERSION);
     println!("data dir: {}", paths.data_dir.display());
     println!("database: {}", paths.db_path.display());
+    println!("key backend: {}", keystore::backend_name(&paths));
+    println!("key location: {}", key_location(&paths));
     println!("token file: {}", paths.token_path.display());
     println!(
         "worker: {}",
@@ -403,7 +409,8 @@ fn init(args: &DataArgs) -> Result<()> {
     let _database = Database::open(&paths.db_path, &key).context("open encrypted store")?;
 
     println!("initialized: {}", paths.db_path.display());
-    println!("key file: {}", paths.active_key_path().display());
+    println!("key backend: {}", keystore::backend_name(&paths));
+    println!("key location: {}", key_location(&paths));
     Ok(())
 }
 
@@ -411,10 +418,23 @@ fn key_status(args: &DataArgs) -> Result<()> {
     let paths = Paths::resolve(args.data_dir.as_deref()).context("resolve data directory")?;
     println!("data dir: {}", paths.data_dir.display());
     println!("database: {}", paths.db_path.display());
-    println!("key file: {}", paths.active_key_path().display());
-    println!("key present: {}", paths.active_key_path().exists());
+    println!("key backend: {}", keystore::backend_name(&paths));
+    println!("key location: {}", key_location(&paths));
+    if keystore::backend_name(&paths) == "secret-service" {
+        println!("key present: managed by Secret Service");
+    } else {
+        println!("key present: {}", paths.active_key_path().exists());
+    }
     println!("database present: {}", paths.db_path.exists());
     Ok(())
+}
+
+fn key_location(paths: &Paths) -> String {
+    if keystore::backend_name(paths) == "secret-service" {
+        "Secret Service (D-Bus)".to_owned()
+    } else {
+        paths.active_key_path().display().to_string()
+    }
 }
 
 fn snapshot(args: &SnapshotArgs) -> Result<()> {
@@ -489,7 +509,8 @@ fn key_restore_recovery(args: &KeyRestoreArgs) -> Result<()> {
     let paths = Paths::resolve(args.data_dir.as_deref()).context("resolve data directory")?;
     keystore::restore_recovery(&paths, &args.from, args.force)
         .context("restore DPAPI key from recovery file")?;
-    println!("key file: {}", paths.active_key_path().display());
+    println!("key backend: {}", keystore::backend_name(&paths));
+    println!("key location: {}", key_location(&paths));
     Ok(())
 }
 

@@ -11,8 +11,26 @@ cargo build --release --workspace
 
 ## Runtime key
 
-Windows uses DPAPI. Linux uses an Argon2id-derived ChaCha20-Poly1305 key file,
-`store.key.enc`, written with mode `0600`.
+Windows uses DPAPI. Linux supports two backends:
+
+- **Secret Service** (default when no passphrase is configured): stores the
+  random 32-byte database key as a binary secret in the desktop keyring, service
+  `membridge`, user `database-key-v1`. Requires a D-Bus session and an unlocked
+  collection.
+- **Argon2id passphrase fallback**: `store.key.enc`, mode `0600`, ChaCha20-
+  Poly1305 authenticated encryption.
+
+Select explicitly with:
+
+```bash
+export MEMBRIDGE_KEY_BACKEND=secret-service   # or passphrase
+```
+
+`auto` (the default) uses the passphrase when `MEMBRIDGE_PASSPHRASE` or
+`MEMBRIDGE_PASSPHRASE_FILE` is set, otherwise Secret Service. The passphrase is
+never printed. If neither backend is available, the daemon fails closed rather
+than writing an unprotected key. `membridged key-status` prints the selected
+backend and location.
 
 Provide the passphrase at startup through one of:
 
@@ -22,16 +40,14 @@ export MEMBRIDGE_PASSPHRASE='a long local passphrase'
 export MEMBRIDGE_PASSPHRASE_FILE="$HOME/.config/membridge/passphrase"
 ```
 
-The passphrase is never printed. If it is missing, the daemon fails with a
-clear error instead of writing an unprotected key.
-
 ```bash
 target/release/membridged init --data-dir "$HOME/.local/share/membridge"
 target/release/membridged serve --data-dir "$HOME/.local/share/membridge"
 ```
 
-`key-export-recovery` and `key-restore-recovery` work on Linux; restore wraps the
-recovery key with the current passphrase.
+`key-export-recovery` and `key-restore-recovery` work on Linux; restore stores
+the recovery key in the selected backend. An existing `store.key.enc` keeps the
+passphrase backend on `auto` until `MEMBRIDGE_KEY_BACKEND` selects another one.
 
 ## Security notes
 
@@ -39,14 +55,18 @@ recovery key with the current passphrase.
   key file.
 - A passphrase supplied through an environment variable can be visible to
   processes with the same user permissions. Prefer a mode-`0600` passphrase file
-  or an OS keyring when one is added.
-- Secret Service integration is not implemented yet. This is the documented
-  fallback, not a claim of desktop keyring support.
-- Client-side EIP-712 signing is available through `membridge-sign`, but V10 RDF
-  canonicalization/Merkle parity is still a separate spike.
+  or Secret Service.
+- Secret Service stores the key in the desktop keyring, not in a file. The
+  keyring must be unlocked; a locked collection is an error, not a silent
+  fallback. The passphrase fallback remains available for headless hosts.
+- Client-side EIP-712 signing is available through `membridge-sign`, with live
+  V10 `AuthorAttestation` digest, RDFC-1.0 blank-node Merkle and public/private
+  commitment parity recorded in `docs/evidence`.
 
 ## CI
 
 The Linux job runs `cargo fmt`, `clippy`, `test`, a release build, and a
 passphrase-key smoke test that starts the daemon and checks authenticated
-`/v1/health`. It does not run the Windows DPAPI or Windows packaging tests.
+`/v1/health`. The CI host has no D-Bus session, so the smoke test sets
+`MEMBRIDGE_PASSPHRASE` and exercises the fallback; Secret Service needs a manual
+desktop check. It does not run the Windows DPAPI or Windows packaging tests.
