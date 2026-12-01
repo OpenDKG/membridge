@@ -1,5 +1,7 @@
 //! Curator CLI for signing read-only baseline snapshots.
 
+mod eip712;
+
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -39,6 +41,45 @@ enum Command {
     SignJson(SignJsonArgs),
     /// Verify a JSON signature with a public key.
     VerifyJson(VerifyJsonArgs),
+    /// Generate a secp256k1 key for EIP-712 signing.
+    Eip712Keygen(Eip712KeygenArgs),
+    /// Sign EIP-712 typed data.
+    Eip712Sign(Eip712SignArgs),
+    /// Recover and verify an EIP-712 signer address.
+    Eip712Verify(Eip712VerifyArgs),
+}
+
+#[derive(Debug, Args)]
+struct Eip712KeygenArgs {
+    /// New private key file (64 hex characters). Never printed.
+    #[arg(long)]
+    out: PathBuf,
+}
+
+#[derive(Debug, Args)]
+struct Eip712SignArgs {
+    /// Private key file (64 hex characters).
+    #[arg(long)]
+    key: PathBuf,
+    /// EIP-712 typed-data JSON.
+    #[arg(long)]
+    typed_data: PathBuf,
+    /// Output 65-byte 0x signature.
+    #[arg(long)]
+    out: PathBuf,
+}
+
+#[derive(Debug, Args)]
+struct Eip712VerifyArgs {
+    /// Expected 0x signer address.
+    #[arg(long)]
+    address: String,
+    /// EIP-712 typed-data JSON.
+    #[arg(long)]
+    typed_data: PathBuf,
+    /// 65-byte 0x signature file.
+    #[arg(long)]
+    signature: PathBuf,
 }
 
 #[derive(Debug, Args)]
@@ -179,7 +220,67 @@ fn run() -> Result<()> {
         Command::Registry(args) => registry(&args),
         Command::SignJson(args) => sign_json(&args),
         Command::VerifyJson(args) => verify_json(&args),
+        Command::Eip712Keygen(args) => eip712_keygen(&args),
+        Command::Eip712Sign(args) => eip712_sign(&args),
+        Command::Eip712Verify(args) => eip712_verify(&args),
     }
+}
+
+fn eip712_keygen(args: &Eip712KeygenArgs) -> Result<()> {
+    use ring::rand::{SecureRandom, SystemRandom};
+
+    let mut key = Zeroizing::new(vec![0_u8; 32]);
+    SystemRandom::new()
+        .fill(key.as_mut_slice())
+        .map_err(|_| anyhow::anyhow!("secure random generation failed"))?;
+    let address = eip712::address_for_key(key.as_slice())?;
+    membridge::keystore::write_private_file_once(&args.out, hex::encode(key.as_slice()).as_bytes())
+        .context("write private key file")?;
+    println!("address: {address}");
+    println!("private key file: {}", args.out.display());
+    Ok(())
+}
+
+fn eip712_sign(args: &Eip712SignArgs) -> Result<()> {
+    let key = read_secp256k1_key(&args.key)?;
+    let typed_data: Value = serde_json::from_slice(
+        &fs::read(&args.typed_data)
+            .with_context(|| format!("read {}", args.typed_data.display()))?,
+    )
+    .context("parse typed data")?;
+    let (signature, address) = eip712::sign(key.as_slice(), &typed_data)?;
+    fs::write(&args.out, format!("{signature}\n"))
+        .with_context(|| format!("write {}", args.out.display()))?;
+    println!("address: {address}");
+    println!("digest: {}", eip712::digest_hex(&typed_data)?);
+    println!("signature: {}", args.out.display());
+    Ok(())
+}
+
+fn eip712_verify(args: &Eip712VerifyArgs) -> Result<()> {
+    let typed_data: Value = serde_json::from_slice(
+        &fs::read(&args.typed_data)
+            .with_context(|| format!("read {}", args.typed_data.display()))?,
+    )
+    .context("parse typed data")?;
+    let signature = fs::read_to_string(&args.signature)
+        .with_context(|| format!("read {}", args.signature.display()))?;
+    let recovered = eip712::recover_address(&typed_data, signature.trim())?;
+    if !recovered.eq_ignore_ascii_case(args.address.trim()) {
+        bail!("signature recovers {recovered}, expected {}", args.address);
+    }
+    println!("signature valid for {recovered}");
+    Ok(())
+}
+
+fn read_secp256k1_key(path: &Path) -> Result<Zeroizing<Vec<u8>>> {
+    let text = fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
+    let text = text.trim().trim_start_matches("0x");
+    let key = hex::decode(text).context("private key is not hex")?;
+    if key.len() != 32 {
+        bail!("private key must be 32 bytes");
+    }
+    Ok(Zeroizing::new(key))
 }
 
 fn sign_json(args: &SignJsonArgs) -> Result<()> {
