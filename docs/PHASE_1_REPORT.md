@@ -171,7 +171,12 @@ Setup and tool schemas: [MCP.md](MCP.md).
   Optional secrets provide the manifest key and Authenticode PFX.
 - `scripts/install.ps1` performs a current-user install without copying the
   database, token or key.
-- Release details and the certificate checklist: [RELEASE.md](RELEASE.md).
+- `v0.1.0-demo` is published as a pre-release; demo builds are unsigned, the MSI
+  product name is `membridge (demo)`, and the release notes link to the
+  verification steps.
+- SignPath Foundation policy, roles and privacy statement:
+  [CODE_SIGNING.md](CODE_SIGNING.md). Release details and the certificate
+  checklist: [RELEASE.md](RELEASE.md).
 
 ## Phase 1 exit status
 
@@ -215,7 +220,8 @@ Run on Windows 11 MSVC on 2026-12-01:
 | `scripts/package.ps1` + `membridge-sign verify-json` | PASS - zip/SHA256SUMS/manifest produced; Ed25519 manifest signature verified |
 | `scripts/package.ps1 -AuthenticodeThumbprint` + `scripts/msi.ps1 -AuthenticodeThumbprint` | PASS - self-signed pipeline test; all three binaries and the MSI carry a signature (untrusted root expected) |
 | `scripts/install.ps1` | PASS - current-user install to a temp directory, no key/token copied |
-| `scripts/msi.ps1` | PASS - WiX 3.14 per-machine MSI; administrative install extracts `membridged.exe`, `membridge-mcp.exe` and `membridge-sign.exe` with hashes matching the staged package. The Windows CI job builds, verifies and uploads the MSI on every push |
+| `scripts/msi.ps1` | PASS - WiX 3.14 per-machine MSI; `ProductName`/`ProductVersion` are checked and an administrative install extracts `membridged.exe`, `membridge-mcp.exe` and `membridge-sign.exe` with hashes matching the staged package. The Windows CI job builds, verifies and uploads the MSI on every push |
+| `v0.1.0-demo` pre-release | PASS - tag build produced zip, MSI (`membridge (demo)`), SHA256SUMS and update manifest; release is marked pre-release and its notes warn that it is unsigned |
 | `membridged doctor` | PASS — key/store/schema/token/snapshot/node checks on a fresh data dir |
 | `membridged backup` | PASS — encrypted copy after WAL checkpoint; header is not plaintext and opens with the same key |
 | Linux Secret Service smoke (CI) | PASS — `dbus-run-session` + `gnome-keyring`: init, reopen with the same key, recovery export/restore, `doctor`, serve and authenticated `/v1/health` |

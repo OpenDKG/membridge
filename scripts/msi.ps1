@@ -60,6 +60,21 @@ foreach ($part in $parts) {
 $msiVersion = $parts -join '.'
 $productName = if ($Version -match '-demo') { 'membridge (demo)' } else { 'membridge' }
 
+function Get-MsiProperty([string]$Path, [string]$Name) {
+    $installer = New-Object -ComObject WindowsInstaller.Installer
+    $database = $installer.GetType().InvokeMember(
+        'OpenDatabase', 'InvokeMethod', $null, $installer, @($Path, 0))
+    $view = $database.GetType().InvokeMember(
+        'OpenView', 'InvokeMethod', $null, $database,
+        @("SELECT Value FROM Property WHERE Property='$Name'"))
+    $view.GetType().InvokeMember('Execute', 'InvokeMethod', $null, $view, $null)
+    $record = $view.GetType().InvokeMember('Fetch', 'InvokeMethod', $null, $view, $null)
+    if (-not $record) {
+        return $null
+    }
+    return $record.GetType().InvokeMember('StringData', 'GetProperty', $null, $record, 1)
+}
+
 function Resolve-WixTool([string]$name) {
     if ($WixBin) {
         $candidate = Join-Path $WixBin $name
@@ -169,6 +184,16 @@ try {
     }
 
     if (-not $SkipVerify) {
+        $actualName = Get-MsiProperty $msiPath 'ProductName'
+        if ($actualName -ne $productName) {
+            throw "MSI ProductName '$actualName' does not match '$productName'"
+        }
+        $actualVersion = Get-MsiProperty $msiPath 'ProductVersion'
+        if ($actualVersion -ne $msiVersion) {
+            throw "MSI ProductVersion '$actualVersion' does not match '$msiVersion'"
+        }
+        Write-Host "verified: MSI ProductName=$actualName ProductVersion=$actualVersion"
+
         Write-Host '== verify administrative install =='
         $extract = Join-Path $env:TEMP ("membridge-msi-extract-" + [guid]::NewGuid().ToString('N'))
         New-Item -ItemType Directory -Force -Path $extract | Out-Null

@@ -21,7 +21,13 @@ verified, so both Phase 0 gates are green.
 - Windows packaging: `scripts/package.ps1`, `scripts/install.ps1` and
   `.github/workflows/release.yml` produce a zip, SHA256SUMS, an optionally
   Ed25519-signed update manifest and optional Authenticode signing.
-  `scripts/msi.ps1` builds a per-machine MSI from the staged folder with WiX 3.
+  `scripts/msi.ps1` builds a per-machine MSI from the staged folder with WiX 3
+  and verifies its `ProductName`/`ProductVersion`.
+- `v0.1.0-demo` is published as an unsigned pre-release with zip, MSI,
+  SHA256SUMS and the update manifest; the MSI product name is
+  `membridge (demo)` and the release notes warn that it is unsigned.
+- SignPath Foundation policy and release-verification docs are prepared. The
+  application waits for a public repository, MFA and a published release.
 - Python SDK v1.1 slice landed under `sdks/py` with dependency-free HTTP calls
   and integration tests.
 - Signed delta snapshots landed: signed `kind: delta` + `baseVersion`, atomic
@@ -103,10 +109,13 @@ Landed in Phase 1 so far:
 
 Next priority order:
 
-1. **Release-operator certificate** — provide the OV/EV Authenticode PFX secret;
-   the signing/packaging code and the optional MSI builder (`scripts/msi.ps1`)
-   are already in place.
-2. **Remaining v1.1 deferrals** — live private-quad publish evidence.
+1. **SignPath Foundation application** — make the repository public, enable
+   MFA, create a release, and apply with [CODE_SIGNING.md](CODE_SIGNING.md).
+   The free certificate is issued to SignPath Foundation; a paid OV/EV
+   certificate is the fallback if the application is declined.
+2. **Remaining v1.1 deferrals** — live private-quad publish evidence. The
+   installed v10.1.3 daemon only accepts `privateQuads` on `POST /api/update`;
+   the create/write/finalize/share/publish flow accepts public `quads` only.
 
 Acceptance for the local-first slice:
 
