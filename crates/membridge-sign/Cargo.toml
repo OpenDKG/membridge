@@ -13,4 +13,8 @@ name = "membridge-sign"
 path = "src/main.rs"
 
 [dependencies]
+anyhow.workspace = true
 clap.workspace = true
+membridge = { package = "membridged", path = "../membridged" }
+serde_json.workspace = true
+zeroize.workspace = true

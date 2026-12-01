@@ -16,6 +16,7 @@ pub mod jcs;
 pub mod keystore;
 pub mod migrations;
 pub mod node;
+pub mod snapshot;
 pub mod store;
 pub mod time;
 pub mod worker;

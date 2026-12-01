@@ -1,33 +1,176 @@
-//! Curator signing CLI scaffold.
-//!
-//! Phase 2 implements detached Ed25519 signatures over the canonical snapshot
-//! manifest, a pinned key-ID registry with rotation/revocation, and the
-//! verifier contract shared with the daemon.
+//! Curator CLI for signing read-only baseline snapshots.
 
-use clap::Parser;
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use anyhow::{Context, Result, bail};
+use clap::{Args, Parser, Subcommand};
+use membridge::snapshot::{
+    KeyRegistry, RegistryKey, SnapshotRecord, generate_keypair, load_keypair, sign_bundle,
+};
+use serde_json::Value;
+use zeroize::Zeroizing;
 
 #[derive(Debug, Parser)]
 #[command(
     name = "membridge-sign",
     version,
-    about = "membridge snapshot signing CLI"
+    about = "Sign membridge baseline snapshots"
 )]
-struct Args {
-    /// Print the planned snapshot manifest shape instead of signing.
-    #[arg(long)]
-    describe: bool,
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
 }
 
-fn main() {
-    let args = Args::parse();
-    eprintln!(
-        "membridge-sign {} (phase 0 scaffold)",
-        env!("CARGO_PKG_VERSION")
-    );
-    if args.describe {
-        eprintln!(
-            "manifest: {{ snapshot_id, key_id, version, issued_at, expires_at, sha256, records }}"
-        );
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Generate an Ed25519 curator key pair and a pinned registry entry.
+    Keygen(KeygenArgs),
+    /// Sign a records JSON file into a compressed snapshot bundle.
+    Sign(SignArgs),
+}
+
+#[derive(Debug, Args)]
+struct KeygenArgs {
+    /// Curator key ID recorded in every manifest.
+    #[arg(long)]
+    key_id: String,
+
+    /// New private PKCS#8 key file. Never printed or overwritten.
+    #[arg(long)]
+    out: PathBuf,
+
+    /// Optional registry JSON file containing the public key.
+    #[arg(long)]
+    registry_out: Option<PathBuf>,
+}
+
+#[derive(Debug, Args)]
+struct SignArgs {
+    /// Private PKCS#8 curator key file.
+    #[arg(long)]
+    key: PathBuf,
+
+    /// Key ID matching the pinned registry entry.
+    #[arg(long)]
+    key_id: String,
+
+    /// Monotonic snapshot version.
+    #[arg(long)]
+    version: i64,
+
+    /// JSON array of records, or an object with a `records` array.
+    #[arg(long)]
+    records: PathBuf,
+
+    /// Output compressed bundle.
+    #[arg(long)]
+    out: PathBuf,
+
+    /// Optional RFC 3339 issue time.
+    #[arg(long)]
+    issued_at: Option<String>,
+
+    /// Optional RFC 3339 expiry time.
+    #[arg(long)]
+    expires_at: Option<String>,
+}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("membridge-sign: {error:#}");
+            ExitCode::FAILURE
+        }
     }
-    eprintln!("status: signing and verification start in Phase 2");
+}
+
+fn run() -> Result<()> {
+    match Cli::parse().command {
+        Command::Keygen(args) => keygen(&args),
+        Command::Sign(args) => sign(&args),
+    }
+}
+
+fn keygen(args: &KeygenArgs) -> Result<()> {
+    if args.key_id.trim().is_empty() {
+        bail!("key id must not be empty");
+    }
+    let (private, public) = generate_keypair().context("generate Ed25519 key")?;
+    membridge::keystore::write_private_file_once(&args.out, private.as_slice())
+        .context("write private key file")?;
+
+    let registry = KeyRegistry {
+        keys: vec![RegistryKey {
+            key_id: args.key_id.clone(),
+            public_key: public.clone(),
+            revoked: false,
+        }],
+    };
+    if let Some(path) = &args.registry_out {
+        fs::write(
+            path,
+            format!("{}\n", serde_json::to_string_pretty(&registry)?),
+        )
+        .with_context(|| format!("write registry {}", path.display()))?;
+    }
+
+    println!("key id: {}", args.key_id);
+    println!("public key: {public}");
+    println!("private key file: {}", args.out.display());
+    if let Some(path) = &args.registry_out {
+        println!("registry file: {}", path.display());
+    }
+    Ok(())
+}
+
+fn sign(args: &SignArgs) -> Result<()> {
+    if args.out.exists() {
+        bail!("output bundle already exists: {}", args.out.display());
+    }
+    let private = Zeroizing::new(
+        fs::read(&args.key).with_context(|| format!("read {}", args.key.display()))?,
+    );
+    let key_pair = load_keypair(private.as_slice()).context("load private key")?;
+    let records = read_records(&args.records)?;
+    let bundle = sign_bundle(
+        &key_pair,
+        &args.key_id,
+        args.version,
+        records,
+        args.issued_at.clone(),
+        args.expires_at.clone(),
+    )
+    .context("sign snapshot")?;
+
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    let mut file = options
+        .open(&args.out)
+        .with_context(|| format!("create {}", args.out.display()))?;
+    file.write_all(&bundle)?;
+    file.sync_all()?;
+    println!("bundle: {}", args.out.display());
+    println!("bytes: {}", bundle.len());
+    Ok(())
+}
+
+fn read_records(path: &Path) -> Result<Vec<SnapshotRecord>> {
+    let bytes = fs::read(path).with_context(|| format!("read {}", path.display()))?;
+    let value: Value = serde_json::from_slice(&bytes).context("parse records JSON")?;
+    let records = match value {
+        Value::Array(records) => records,
+        Value::Object(mut object) => object
+            .remove("records")
+            .and_then(|records| records.as_array().cloned())
+            .context("records object must contain a records array")?,
+        _ => bail!("records must be a JSON array or an object with a records array"),
+    };
+    records
+        .into_iter()
+        .map(|record| serde_json::from_value(record).context("invalid snapshot record"))
+        .collect()
 }
