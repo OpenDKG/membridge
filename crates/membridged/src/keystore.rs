@@ -205,6 +205,30 @@ pub fn backend_name(_paths: &Paths) -> &'static str {
     "dpapi"
 }
 
+/// Report whether the selected backend holds a key, without creating one.
+#[cfg(windows)]
+pub fn key_present(paths: &Paths) -> Result<bool, KeyError> {
+    Ok(paths.active_key_path().exists())
+}
+
+/// Report whether the selected backend holds a key, without creating one.
+#[cfg(unix)]
+pub fn key_present(paths: &Paths) -> Result<bool, KeyError> {
+    match key_backend(paths) {
+        KeyBackend::SecretService => {
+            let entry = keyring::Entry::new("membridge", "database-key-v1")
+                .map_err(|error| KeyError::Keyring(error.to_string()))?;
+            match entry.get_secret() {
+                Ok(secret) if secret.len() == 32 => Ok(true),
+                Ok(secret) => Err(KeyError::WrongKeyLength(secret.len())),
+                Err(keyring::Error::NoEntry) => Ok(false),
+                Err(error) => Err(KeyError::Keyring(error.to_string())),
+            }
+        }
+        KeyBackend::Passphrase => Ok(paths.passphrase_key_path.exists()),
+    }
+}
+
 #[cfg(unix)]
 fn key_backend(paths: &Paths) -> KeyBackend {
     match std::env::var("MEMBRIDGE_KEY_BACKEND")

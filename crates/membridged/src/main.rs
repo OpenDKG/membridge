@@ -420,10 +420,9 @@ fn key_status(args: &DataArgs) -> Result<()> {
     println!("database: {}", paths.db_path.display());
     println!("key backend: {}", keystore::backend_name(&paths));
     println!("key location: {}", key_location(&paths));
-    if keystore::backend_name(&paths) == "secret-service" {
-        println!("key present: managed by Secret Service");
-    } else {
-        println!("key present: {}", paths.active_key_path().exists());
+    match keystore::key_present(&paths) {
+        Ok(present) => println!("key present: {present}"),
+        Err(error) => println!("key present: unknown ({error})"),
     }
     println!("database present: {}", paths.db_path.exists());
     Ok(())

@@ -30,7 +30,7 @@ export MEMBRIDGE_KEY_BACKEND=secret-service   # or passphrase
 `MEMBRIDGE_PASSPHRASE_FILE` is set, otherwise Secret Service. The passphrase is
 never printed. If neither backend is available, the daemon fails closed rather
 than writing an unprotected key. `membridged key-status` prints the selected
-backend and location.
+backend, location and whether the key is present.
 
 Provide the passphrase at startup through one of:
 

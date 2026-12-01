@@ -205,7 +205,7 @@ Run on Windows 11 MSVC on 2026-12-01:
 | `cargo test --workspace` | PASS — 71 tests, including raw HTTP boundary, 10 concurrent clients, worker state-machine and key-recovery tests |
 | `cargo build --release --workspace` | PASS |
 | `npm --prefix sdks/ts run build` | PASS |
-| `npm --prefix sdks/ts run test:integration` | PASS — 22 checks |
+| `npm --prefix sdks/ts run test:integration` | PASS — 23 checks |
 | `npm --prefix sdks/ts run test:mcp` | PASS — 10 checks |
 | `npm --prefix sdks/ts run test:worker` | PASS — 6 checks, including write-failure resume |
 | `node scripts/cold-start.mjs 500` | PASS — 190 ms release cold start to authenticated health on repeat runs (1,011 ms for the first execution after a fresh build while Windows scanned the new binary) |

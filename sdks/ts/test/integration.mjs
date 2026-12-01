@@ -444,6 +444,11 @@ async function exportFlow() {
     );
     pass("doctor reports a healthy local store");
 
+    const keyStatus = await runCli(["key-status", "--data-dir", daemon.dataDir]);
+    assert.match(keyStatus, /key backend: (dpapi|secret-service|passphrase)/);
+    assert.match(keyStatus, /key present: true/);
+    pass("key-status reports the local key backend");
+
     const backupFile = path.join(daemon.dataDir, "backup.db");
     await runCli(["backup", "--data-dir", daemon.dataDir, "--out", backupFile]);
     const header = fs.readFileSync(backupFile).subarray(0, 16).toString("ascii");
