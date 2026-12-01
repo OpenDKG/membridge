@@ -52,6 +52,21 @@ enum Command {
     Eip712Digest(Eip712DigestArgs),
     /// Compute a V10 public triple/Merkle commitment.
     V10Merkle(V10MerkleArgs),
+    /// Sign a node finalize response as V10 AuthorAttestation typed data.
+    Eip712SignFinalize(Eip712SignFinalizeArgs),
+}
+
+#[derive(Debug, Args)]
+struct Eip712SignFinalizeArgs {
+    /// JSON body returned by /wm/finalize.
+    #[arg(long)]
+    finalize: PathBuf,
+    /// Private key file (secp256k1, 64 hex characters).
+    #[arg(long)]
+    key: PathBuf,
+    /// Output 65-byte 0x signature.
+    #[arg(long)]
+    out: PathBuf,
 }
 
 #[derive(Debug, Args)]
@@ -250,7 +265,105 @@ fn run() -> Result<()> {
         Command::Eip712Verify(args) => eip712_verify(&args),
         Command::Eip712Digest(args) => eip712_digest(&args),
         Command::V10Merkle(args) => v10_merkle(&args),
+        Command::Eip712SignFinalize(args) => eip712_sign_finalize(&args),
     }
+}
+
+fn eip712_sign_finalize(args: &Eip712SignFinalizeArgs) -> Result<()> {
+    let value: Value = serde_json::from_slice(
+        &fs::read(&args.finalize).with_context(|| format!("read {}", args.finalize.display()))?,
+    )
+    .context("parse finalize response")?;
+    let typed_data = finalize_typed_data(&value)?;
+    let key = read_secp256k1_key(&args.key)?;
+    let (signature, address) = eip712::sign(key.as_slice(), &typed_data)?;
+    let expected = value
+        .get("authorAddress")
+        .and_then(Value::as_str)
+        .context("finalize response missing authorAddress")?;
+    if !address.eq_ignore_ascii_case(expected) {
+        bail!("signing key address {address} does not match author {expected}");
+    }
+    fs::write(&args.out, format!("{signature}\n"))
+        .with_context(|| format!("write {}", args.out.display()))?;
+    println!("address: {address}");
+    println!("digest: {}", eip712::digest_hex(&typed_data)?);
+    println!("signature: {}", args.out.display());
+    Ok(())
+}
+
+/// Rebuild the V10 AuthorAttestation typed data from a finalize response.
+pub fn finalize_typed_data(finalize: &Value) -> Result<Value> {
+    let merkle_root = value_str(finalize, "merkleRoot")?;
+    let author_address = value_str(finalize, "authorAddress")?;
+    let kav10_address = value_str(finalize, "kav10Address")?;
+    let ka_ual = value_str(finalize, "kaUal")?;
+    let scheme_version = finalize
+        .get("schemeVersion")
+        .and_then(Value::as_u64)
+        .context("finalize response missing schemeVersion")?;
+    let chain_id = finalize
+        .get("chainId")
+        .and_then(|value| {
+            value
+                .as_u64()
+                .or_else(|| value.as_str().and_then(|text| text.parse().ok()))
+        })
+        .context("finalize response missing chainId")?;
+    let ual_number = ka_ual
+        .rsplit('/')
+        .next()
+        .and_then(|value| value.parse::<u128>().ok())
+        .context("finalize kaUal has no numeric suffix")?;
+    let reserved = reserved_ka_id_hex(author_address, ual_number)?;
+
+    Ok(serde_json::json!({
+        "types": {
+            "AuthorAttestation": [
+                {"name": "merkleRoot", "type": "bytes32"},
+                {"name": "authorAddress", "type": "address"},
+                {"name": "schemeVersion", "type": "uint8"},
+                {"name": "reservedKaId", "type": "uint256"}
+            ]
+        },
+        "primaryType": "AuthorAttestation",
+        "domain": {
+            "name": "KnowledgeAssetsLifecycle",
+            "version": "3.0.0",
+            "chainId": chain_id,
+            "verifyingContract": kav10_address
+        },
+        "message": {
+            "merkleRoot": merkle_root,
+            "authorAddress": author_address,
+            "schemeVersion": scheme_version,
+            "reservedKaId": reserved
+        }
+    }))
+}
+
+fn value_str<'a>(value: &'a Value, key: &str) -> Result<&'a str> {
+    value
+        .get(key)
+        .and_then(Value::as_str)
+        .with_context(|| format!("finalize response missing {key}"))
+}
+
+/// `(uint160(author) << 96) | uint96(number)`, as 32-byte hex.
+pub fn reserved_ka_id_hex(author_address: &str, number: u128) -> Result<String> {
+    if number >= (1_u128 << 96) {
+        bail!("KA number does not fit uint96");
+    }
+    let address =
+        hex::decode(author_address.trim_start_matches("0x")).context("authorAddress is not hex")?;
+    if address.len() != 20 {
+        bail!("authorAddress must be 20 bytes");
+    }
+    let mut reserved = [0_u8; 32];
+    reserved[..20].copy_from_slice(&address);
+    let number_bytes = number.to_be_bytes();
+    reserved[20..].copy_from_slice(&number_bytes[4..]);
+    Ok(format!("0x{}", hex::encode(reserved)))
 }
 
 fn v10_merkle(args: &V10MerkleArgs) -> Result<()> {
@@ -352,6 +465,64 @@ fn read_secp256k1_key(path: &Path) -> Result<Zeroizing<Vec<u8>>> {
         bail!("private key must be 32 bytes");
     }
     Ok(Zeroizing::new(key))
+}
+
+#[cfg(test)]
+#[allow(clippy::items_after_test_module)]
+mod tests {
+    use serde_json::json;
+
+    use super::{finalize_typed_data, reserved_ka_id_hex};
+
+    #[test]
+    fn packs_the_reserved_ka_id() {
+        assert_eq!(
+            reserved_ka_id_hex("0x3Af6b30B0e08b73aD605ff2842Ce60Ea673274b4", 46).unwrap(),
+            "0x3af6b30b0e08b73ad605ff2842ce60ea673274b400000000000000000000002e"
+        );
+    }
+
+    #[test]
+    fn signs_a_finalize_response_for_the_author_key() {
+        let key = [0x11_u8; 32];
+        let address = crate::eip712::address_for_key(&key).unwrap();
+        let finalize = json!({
+            "merkleRoot": "0x1a304360198043748abd56663655e30b83be3962570d5477333af4c9a7715daa",
+            "authorAddress": address,
+            "schemeVersion": 1,
+            "chainId": "84532",
+            "kav10Address": "0x835F921A0fC8D6365C34A0bB9b37D10C98C1B8c3",
+            "kaUal": "did:dkg:base:84532/0x0000000000000000000000000000000000000000/46"
+        });
+        let typed = finalize_typed_data(&finalize).unwrap();
+        let (signature, recovered) = crate::eip712::sign(&key, &typed).unwrap();
+        assert_eq!(recovered, address);
+        assert_eq!(
+            crate::eip712::recover_address(&typed, &signature).unwrap(),
+            address
+        );
+    }
+
+    #[test]
+    fn builds_typed_data_from_a_finalize_response() {
+        let finalize = json!({
+            "merkleRoot": "0x1a304360198043748abd56663655e30b83be3962570d5477333af4c9a7715daa",
+            "authorAddress": "0x3Af6b30B0e08b73aD605ff2842Ce60Ea673274b4",
+            "schemeVersion": 1,
+            "chainId": "84532",
+            "kav10Address": "0x835F921A0fC8D6365C34A0bB9b37D10C98C1B8c3",
+            "kaUal": "did:dkg:base:84532/0x3af6b30b0e08b73ad605ff2842ce60ea673274b4/46"
+        });
+        let typed = finalize_typed_data(&finalize).unwrap();
+        assert_eq!(typed["primaryType"], "AuthorAttestation");
+        assert_eq!(typed["domain"]["name"], "KnowledgeAssetsLifecycle");
+        assert_eq!(typed["domain"]["version"], "3.0.0");
+        assert_eq!(typed["domain"]["chainId"], 84532);
+        assert_eq!(
+            typed["message"]["reservedKaId"],
+            "0x3af6b30b0e08b73ad605ff2842ce60ea673274b400000000000000000000002e"
+        );
+    }
 }
 
 fn sign_json(args: &SignJsonArgs) -> Result<()> {
