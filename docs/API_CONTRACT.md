@@ -101,6 +101,7 @@ const pub = await mem.publish(item.id, {
 //    }
 ```
 
+The daemon accepts a BYO node over `http://` loopback or verified `https://` TLS.
 `publish` is always asynchronous. A `blocked` job is not a success. The worker
 runs create → write → finalize → share → publish and persists each remote stage
 before the next call. A retried create reuses the deterministic asset name, so a

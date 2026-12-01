@@ -13,9 +13,9 @@ Phase 1 acceptance is green: encrypted store migrations, DPAPI key bootstrap
 and recovery, RFC 8785 content hashes, `remember`/`find`, the loopback HTTP
 daemon, the durable outbox worker, offline export, the real TypeScript SDK and
 the five-tool MCP stdio adapter. The daemon works without a funded DKG node;
-with a funded node, the worker executes the verified publish sequence and only
-reports the UAL returned by the node. A live publish through `membridged`
-succeeded on Base Sepolia with UAL `.../41`.
+with a funded `http://` or verified `https://` node, the worker executes the
+verified publish sequence and only reports the UAL returned by the node. A live
+publish through `membridged` succeeded on Base Sepolia with UAL `.../41`.
 
 Phase 2 core is implemented: Ed25519-signed, gzip-compressed baseline snapshots
 with a pinned key registry, key rotation/revocation, anti-rollback, expiry

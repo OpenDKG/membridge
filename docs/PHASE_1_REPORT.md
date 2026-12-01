@@ -189,13 +189,11 @@ live outbox regression above used the real node.
   Sepolia.
 - **Baseline snapshots:** no snapshot tables or verifier yet; `find` reports
   `rulesStatus: "stale"` rather than claiming fresh rules.
-- **HTTPS node probing:** the bridge supports `http://` nodes only.
 - **Windows installer and signed release pipeline.**
 
 ## Next scheduled work
 
 1. Signed baseline snapshots: manifest signing, key registry, anti-rollback,
-   atomic apply and expiry tracking.
-2. HTTPS node support.
-3. Live kill/restart mid-publish test and duplicate-KA audit.
-4. Windows packaging and release pipeline.
+   atomic apply and expiry tracking. (Implemented in Phase 2.)
+2. Live kill/restart mid-publish test and duplicate-KA audit.
+3. Windows packaging and release pipeline.

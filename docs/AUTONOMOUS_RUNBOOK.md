@@ -87,9 +87,8 @@ Landed in Phase 1 so far:
 
 Next priority order:
 
-1. **HTTPS node transport**.
-2. **Live crash test** — kill/restart mid-publish and audit for duplicate KAs.
-3. **Packaging** — full local suite, Windows installer, release pipeline,
+1. **Live crash test** — kill/restart mid-publish and audit for duplicate KAs.
+2. **Packaging** — full local suite, Windows installer, release pipeline,
    security docs.
 
 Acceptance for the local-first slice:

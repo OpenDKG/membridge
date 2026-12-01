@@ -77,8 +77,9 @@ conflict on retry is resolved from node history, never by minting again.
 - **Loopback HTTP** is untrusted. Every request needs the per-session bearer
   token and an exact `Host` header. Browser origins are rejected except the
   documented Electron `Origin: null` case, and only with a valid token.
-- **The DKG node** is trusted only through its public HTTP API. Internal graph
-  URIs and `_meta` schemas are not coupled.
+- **The DKG node** is trusted only through its public HTTP API over `http://`
+  loopback or verified `https://` TLS. Internal graph URIs and `_meta` schemas
+  are not coupled.
 - **Snapshot bundles** are data, never code. They require a pinned curator
   Ed25519 signature over RFC 8785 canonical JSON, monotonic anti-rollback
   version, 8 MiB/32 MiB compressed/decompressed caps, atomic apply, and

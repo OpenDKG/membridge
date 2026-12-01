@@ -114,10 +114,9 @@ revocation of old bundles.
 
 ## Not done yet
 - Snapshot delta bundles (deferred to v1.1).
-- HTTPS node transport and the live kill/restart publish test.
+- Live kill/restart publish audit.
 
 ## Next
 
-1. Finish Phase 1/3 operational acceptance: HTTPS node transport and live
-   kill/restart publish audit.
+1. Finish Phase 1/3 operational acceptance: live kill/restart publish audit.
 2. Windows packaging and release pipeline.
