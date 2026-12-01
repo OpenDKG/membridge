@@ -8,9 +8,10 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 use membridge::daemon::{self, State};
 use membridge::db::Database;
+use membridge::export;
 use membridge::keystore::{self, Paths};
 use membridge::node::NodeConfig;
 use serde_json::json;
@@ -34,6 +35,33 @@ enum Command {
     Init(DataArgs),
     /// Show key and database locations without revealing key material.
     KeyStatus(DataArgs),
+    /// Export one local memory as JSON-LD or N-Quads. Never contacts a node.
+    Export(ExportArgs),
+}
+
+#[derive(Debug, Args)]
+struct ExportArgs {
+    /// Data directory. Defaults to %LOCALAPPDATA%\membridge on Windows.
+    #[arg(long)]
+    data_dir: Option<PathBuf>,
+
+    /// Memory ID to export.
+    #[arg(long)]
+    id: String,
+
+    /// Output format.
+    #[arg(long, value_enum, default_value_t = ExportFormat::Jsonld)]
+    format: ExportFormat,
+
+    /// Write to a file instead of stdout.
+    #[arg(long)]
+    out: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum ExportFormat {
+    Jsonld,
+    Nquads,
 }
 
 #[derive(Debug, Args)]
@@ -78,6 +106,7 @@ fn run() -> Result<()> {
         Command::Serve(args) => serve(args),
         Command::Init(args) => init(&args),
         Command::KeyStatus(args) => key_status(&args),
+        Command::Export(args) => export_memory(&args),
     }
 }
 
@@ -124,6 +153,35 @@ fn key_status(args: &DataArgs) -> Result<()> {
     println!("key file: {}", paths.key_path.display());
     println!("key present: {}", paths.key_path.exists());
     println!("database present: {}", paths.db_path.exists());
+    Ok(())
+}
+
+fn export_memory(args: &ExportArgs) -> Result<()> {
+    let paths = Paths::resolve(args.data_dir.as_deref()).context("resolve data directory")?;
+    let key = keystore::load_or_create_key(&paths).context("open DPAPI database key")?;
+    let database = Database::open(&paths.db_path, &key).context("open encrypted store")?;
+    let memory = database
+        .get_memory(&args.id)
+        .context("read local memory")?
+        .ok_or_else(|| anyhow::anyhow!("memory {} was not found", args.id))?;
+
+    let rendered = match args.format {
+        ExportFormat::Jsonld => format!(
+            "{}\n",
+            serde_json::to_string_pretty(&export::to_jsonld(&memory))
+                .context("serialize JSON-LD export")?
+        ),
+        ExportFormat::Nquads => export::to_nquads(&memory).context("serialize N-Quads export")?,
+    };
+
+    match args.out.as_deref() {
+        Some(path) => {
+            fs::write(path, rendered)
+                .with_context(|| format!("write export {}", path.display()))?;
+            println!("exported: {}", path.display());
+        }
+        None => print!("{rendered}"),
+    }
     Ok(())
 }
 

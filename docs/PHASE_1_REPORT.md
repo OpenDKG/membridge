@@ -85,6 +85,16 @@ Routes:
   auth/Host/Origin rejection, idempotency, blocked states and the no-fake-UAL
   invariant.
 
+### 5. Manual export
+
+- `membridged export --id <memory> --format jsonld|nquads` opens the encrypted
+  store locally and writes to stdout or `--out`.
+- JSON-LD uses the explicit `membridge-local-v1` `mb:` vocabulary, not a
+  claimed DKG mapping.
+- N-Quads is deterministic: one subject per memory, repeated `mb:tag` objects
+  and the data object as an `rdf:JSON` typed literal.
+- Export never contacts a node and never creates or mutates a job.
+
 ## Verification
 
 Run on Windows 11 MSVC on 2026-12-01:
@@ -93,10 +103,10 @@ Run on Windows 11 MSVC on 2026-12-01:
 |---|---|
 | `cargo fmt --all -- --check` | PASS |
 | `cargo clippy --workspace --all-targets -- -D warnings` | PASS |
-| `cargo test --workspace` | PASS — 28 tests |
+| `cargo test --workspace` | PASS — 31 tests |
 | `cargo build --release --workspace` | PASS |
 | `npm --prefix sdks/ts run build` | PASS |
-| `npm --prefix sdks/ts run test:integration` | PASS — 18 checks |
+| `npm --prefix sdks/ts run test:integration` | PASS — 20 checks |
 
 The integration suite uses two small mock node servers only to exercise the
 daemon's readiness probe (`funding_required`, `queued`). They are labelled test
@@ -110,7 +120,6 @@ fixtures; they are not conformance evidence and Gate 0.1 remains OPEN.
   metadata is not fetched before enqueue. This lands with the worker.
 - **Baseline snapshots:** no snapshot tables or verifier yet; `find` reports
   `rulesStatus: "stale"` rather than claiming fresh rules.
-- **Manual JSON-LD / N-Quads export.**
 - **MCP stdio adapter.**
 - **HTTPS node probing:** the readiness probe supports `http://` nodes only.
   Remote HTTPS support belongs to the Phase 3 bridge.
@@ -120,8 +129,9 @@ fixtures; they are not conformance evidence and Gate 0.1 remains OPEN.
 ## Next scheduled work
 
 1. Outbox worker with step-level state and crash-safe resume; keep
-   `node_unavailable` / `funding_required` durable.
+   `node_unavailable` / `funding_required` durable. This needs the live gate
+   evidence before any publish step can be claimed correct.
 2. `expectedAccessPolicy` pre-flight and node metadata reads.
-3. Manual JSON-LD / N-Quads export.
-4. Snapshot manifests/verifier or the MCP adapter, following the runbook order.
+3. MCP stdio adapter with exactly five tools.
+4. Snapshot manifests/verifier.
 5. Re-run live conformance only when a funded node is available.

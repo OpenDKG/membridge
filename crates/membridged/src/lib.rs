@@ -8,6 +8,7 @@
 pub mod daemon;
 pub mod db;
 pub mod dpapi;
+pub mod export;
 pub mod fts;
 pub mod ids;
 pub mod jcs;

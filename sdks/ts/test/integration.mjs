@@ -109,7 +109,7 @@ function startDaemon({ nodeUrl, nodeTokenFile } = {}) {
   });
 }
 
-async function stopDaemon(daemon) {
+async function stopDaemon(daemon, { keepData = false } = {}) {
   if (daemon.child.exitCode === null) {
     daemon.child.kill();
     await Promise.race([
@@ -117,6 +117,7 @@ async function stopDaemon(daemon) {
       sleep(3_000),
     ]);
   }
+  if (keepData) return;
   for (let attempt = 0; attempt < 30; attempt += 1) {
     try {
       fs.rmSync(daemon.dataDir, { recursive: true, force: true });
@@ -125,6 +126,30 @@ async function stopDaemon(daemon) {
       await sleep(100);
     }
   }
+}
+
+function runCli(args) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(binary, args, {
+      stdio: ["ignore", "pipe", "pipe"],
+      windowsHide: true,
+    });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk;
+    });
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk;
+    });
+    child.once("error", reject);
+    child.once("exit", (code) => {
+      if (code === 0) resolve(stdout);
+      else reject(new Error(`CLI exited with ${code}\nstderr:\n${stderr}`));
+    });
+  });
 }
 
 function rawRequest(url, { method = "GET", headers = {}, body } = {}) {
@@ -386,6 +411,61 @@ async function localFlow() {
   }
 }
 
+async function exportFlow() {
+  const daemon = await startDaemon();
+  let memoryId = null;
+  try {
+    const client = createMembridgeClient({
+      baseUrl: daemon.baseUrl,
+      token: daemon.token,
+    });
+    const memory = await client.remember({
+      namespace: "export-test",
+      type: "finding",
+      title: 'Export "quoted" note',
+      tags: ["security"],
+      data: { line: "one\ntwo" },
+    });
+    memoryId = memory.id;
+  } finally {
+    await stopDaemon(daemon, { keepData: true });
+  }
+
+  try {
+    const nquads = await runCli([
+      "export",
+      "--data-dir",
+      daemon.dataDir,
+      "--id",
+      memoryId,
+      "--format",
+      "nquads",
+    ]);
+    assert.match(nquads, /^<urn:membridge:memory:mb_/m);
+    assert.match(nquads, /^<urn:membridge:memory:[^>]+> <https:\/\/schema\.org\/name> "Export \\"quoted\\" note"/m);
+    assert.match(nquads, /rdf-syntax-ns#JSON/);
+    pass("CLI exports deterministic N-Quads offline");
+
+    const jsonld = JSON.parse(
+      await runCli([
+        "export",
+        "--data-dir",
+        daemon.dataDir,
+        "--id",
+        memoryId,
+        "--format",
+        "jsonld",
+      ]),
+    );
+    assert.equal(jsonld["@type"], "mb:Memory");
+    assert.equal(jsonld["mb:namespace"], "export-test");
+    assert.equal(jsonld["mb:ual"], undefined);
+    pass("CLI exports JSON-LD without a node");
+  } finally {
+    fs.rmSync(daemon.dataDir, { recursive: true, force: true });
+  }
+}
+
 async function nodeReadinessFlow({ funded, expectedCode, expectedStatus }) {
   const mock = await startMockNode({ funded });
   const tokenFile = nodeTokenFile();
@@ -431,6 +511,7 @@ async function nodeReadinessFlow({ funded, expectedCode, expectedStatus }) {
 async function main() {
   console.log(`binary: ${binary}`);
   await localFlow();
+  await exportFlow();
   await nodeReadinessFlow({
     funded: false,
     expectedCode: "funding_required",

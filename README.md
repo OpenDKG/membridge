@@ -77,6 +77,13 @@ The daemon prints the data directory, database and token **file** paths, then
 the loopback URL. It never prints the token. `share`/`publish` queue as
 `node_unavailable` unless a node is configured with `--node-url`.
 
+Offline export of a remembered item:
+
+```powershell
+target\release\membridged.exe export --id mb_01J... --format jsonld
+target\release\membridged.exe export --id mb_01J... --format nquads
+```
+
 ## Build
 
 ```powershell

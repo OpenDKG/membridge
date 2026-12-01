@@ -123,6 +123,19 @@ Statuses: `queued | running | polling | blocked | succeeded | failed`.
 A failed or blocked job carries a structured `errorCode` and a retryable flag;
 it never returns a bare string.
 
+## Local export (not a sixth call)
+
+Export is a CLI operation, not part of the five-call HTTP contract:
+
+```powershell
+membridged export --id mb_01J... --format jsonld
+membridged export --id mb_01J... --format nquads --out memory.nq
+```
+
+It opens the encrypted store locally and never contacts a node. The `mb:`
+vocabulary is explicitly `membridge-local-v1`; it is not DKG mapping evidence.
+The N-Quads form encodes the data object as an `rdf:JSON` typed literal.
+
 ## MCP mapping
 
 | MCP tool | Contract call |
