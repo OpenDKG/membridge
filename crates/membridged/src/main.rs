@@ -77,6 +77,11 @@ struct DoctorArgs {
     /// Optional node token file for the readiness probe.
     #[arg(long)]
     node_token_file: Option<PathBuf>,
+
+    /// Allow plain http:// to a non-loopback node. Sends the node token and
+    /// memory unencrypted; prefer https://.
+    #[arg(long)]
+    allow_insecure_http: bool,
 }
 
 #[derive(Debug, Args)]
@@ -161,7 +166,7 @@ struct ExportArgs {
     #[arg(long, value_enum, default_value_t = ExportFormat::Jsonld)]
     format: ExportFormat,
 
-    /// Write to a file instead of stdout.
+    /// Write to a new current-user-only file instead of stdout. Must not already exist.
     #[arg(long)]
     out: Option<PathBuf>,
 }
@@ -196,6 +201,11 @@ struct ServeArgs {
     /// Optional file containing the DKG node bearer token.
     #[arg(long)]
     node_token_file: Option<PathBuf>,
+
+    /// Allow plain http:// to a non-loopback node. Sends the node token and
+    /// memory unencrypted; prefer https://.
+    #[arg(long)]
+    allow_insecure_http: bool,
 
     /// Outbox worker poll interval in milliseconds.
     #[arg(long, default_value_t = 5_000)]
@@ -312,7 +322,8 @@ fn doctor(args: &DoctorArgs) -> Result<()> {
         ),
     }
     if let Some(url) = &args.node_url {
-        let config = NodeConfig::new(Some(url.clone()), args.node_token_file.clone());
+        let config = NodeConfig::new(Some(url.clone()), args.node_token_file.clone())
+            .with_insecure_http(args.allow_insecure_http);
         match membridge::node::check(&config) {
             membridge::node::Readiness::Ready => push(
                 "node",
@@ -364,7 +375,8 @@ fn serve(args: ServeArgs) -> Result<()> {
         .local_addr()
         .context("read listener address")?
         .port();
-    let node = NodeConfig::new(args.node_url, args.node_token_file);
+    let node = NodeConfig::new(args.node_url, args.node_token_file)
+        .with_insecure_http(args.allow_insecure_http);
 
     write_session_file(&paths, port)?;
     let state = Arc::new(State::new(
@@ -533,7 +545,12 @@ fn export_memory(args: &ExportArgs) -> Result<()> {
 
     match args.out.as_deref() {
         Some(path) => {
-            fs::write(path, rendered)
+            if path.exists() {
+                bail!("export file already exists: {}", path.display());
+            }
+            // Decrypted memory: create-new (never overwrite) with
+            // current-user-only permissions, like recovery artifacts.
+            keystore::write_private_file_once(path, rendered.as_bytes())
                 .with_context(|| format!("write export {}", path.display()))?;
             println!("exported: {}", path.display());
         }

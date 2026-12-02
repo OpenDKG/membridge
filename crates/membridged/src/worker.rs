@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use thiserror::Error;
 
 use crate::bridge::{BridgeError, NodeBridge, PublishOutcome};
-use crate::db::{Database, DbError, JobWork, Visibility};
+use crate::db::{Database, DbError, ExpectedAccessPolicy, JobWork, Visibility};
 
 const RECHECK_SECS: u64 = 30;
 const MAX_ATTEMPTS: i64 = 8;
@@ -60,33 +60,36 @@ impl Worker {
             return Ok(());
         }
 
-        if let Some(expected) = job.expected_access_policy {
-            match self.bridge.context_graph_policy(&job.context_graph_id) {
-                Ok(Some(observed)) if observed == expected.as_str() => {}
-                Ok(Some(observed)) => {
-                    self.lock()?.fail_job(
-                        &job.job_id,
-                        "ACCESS_POLICY_MISMATCH",
-                        &format!(
-                            "expected context graph policy {}, node reports {observed}",
-                            expected.as_str()
-                        ),
-                    )?;
-                    return Ok(());
-                }
-                Ok(None) => {
-                    self.lock()?.block_job(
-                        &job.job_id,
-                        "CONTEXT_GRAPH_NOT_FOUND",
-                        "context graph is not visible on the node yet",
-                        RECHECK_SECS,
-                    )?;
-                    return Ok(());
-                }
-                Err(error) => {
-                    self.handle_bridge_error(&job, error)?;
-                    return Ok(());
-                }
+        // Jobs queued without an explicit policy (including ones stored by
+        // older builds) expect a private Context Graph.
+        let expected = job
+            .expected_access_policy
+            .unwrap_or(ExpectedAccessPolicy::Private);
+        match self.bridge.context_graph_policy(&job.context_graph_id) {
+            Ok(Some(observed)) if observed == expected.as_str() => {}
+            Ok(Some(observed)) => {
+                self.lock()?.fail_job(
+                    &job.job_id,
+                    "ACCESS_POLICY_MISMATCH",
+                    &format!(
+                        "expected context graph policy {}, node reports {observed}",
+                        expected.as_str()
+                    ),
+                )?;
+                return Ok(());
+            }
+            Ok(None) => {
+                self.lock()?.block_job(
+                    &job.job_id,
+                    "CONTEXT_GRAPH_NOT_FOUND",
+                    "context graph is not visible on the node yet",
+                    RECHECK_SECS,
+                )?;
+                return Ok(());
+            }
+            Err(error) => {
+                self.handle_bridge_error(&job, error)?;
+                return Ok(());
             }
         }
 
@@ -484,6 +487,13 @@ mod tests {
     }
 
     fn setup(operation: JobOperation) -> std::sync::Arc<Mutex<Database>> {
+        setup_with_policy(operation, Some(ExpectedAccessPolicy::Private))
+    }
+
+    fn setup_with_policy(
+        operation: JobOperation,
+        expected_access_policy: Option<ExpectedAccessPolicy>,
+    ) -> std::sync::Arc<Mutex<Database>> {
         let dir = std::env::temp_dir().join(format!("membridge-worker-{}", ids::ulid()));
         std::fs::create_dir_all(&dir).unwrap();
         let mut key = vec![0_u8; 32];
@@ -502,7 +512,7 @@ mod tests {
             memory_id: memory.id,
             operation,
             context_graph_id: "axiom-team".to_owned(),
-            expected_access_policy: Some(ExpectedAccessPolicy::Private),
+            expected_access_policy,
             publish_epochs: (operation == JobOperation::Publish).then_some(2),
         };
         let key = idempotency_key(&job);
@@ -603,6 +613,33 @@ mod tests {
         assert_eq!(job.status, crate::db::JobStatus::Failed);
         assert_eq!(job.error_code.as_deref(), Some("ACCESS_POLICY_MISMATCH"));
         assert!(bridge.calls().is_empty());
+    }
+
+    #[test]
+    fn job_without_policy_expects_private_and_fails_on_a_public_graph() {
+        for operation in [JobOperation::Share, JobOperation::Publish] {
+            let db = setup_with_policy(operation, None);
+            let bridge = std::sync::Arc::new(FakeBridge::new());
+            bridge.state.lock().unwrap().policy = Some("public".to_owned());
+            let worker = Worker::new(std::sync::Arc::clone(&db), bridge.clone());
+
+            let job_id = run(&worker);
+            let job = db.lock().unwrap().get_job(&job_id).unwrap().unwrap();
+            assert_eq!(job.status, crate::db::JobStatus::Failed);
+            assert_eq!(job.error_code.as_deref(), Some("ACCESS_POLICY_MISMATCH"));
+            assert!(bridge.calls().is_empty());
+        }
+    }
+
+    #[test]
+    fn job_without_policy_proceeds_on_a_private_graph() {
+        let db = setup_with_policy(JobOperation::Share, None);
+        let bridge = std::sync::Arc::new(FakeBridge::new());
+        let worker = Worker::new(std::sync::Arc::clone(&db), bridge);
+
+        let job_id = run(&worker);
+        let job = db.lock().unwrap().get_job(&job_id).unwrap().unwrap();
+        assert_eq!(job.status, crate::db::JobStatus::Succeeded);
     }
 
     #[test]

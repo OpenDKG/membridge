@@ -81,7 +81,7 @@ manifest signature and file hashes before installing an update. See
 ## Security boundaries
 
 - Loopback only; exact Host and bearer token on every route.
-- Renderer browser origins are rejected except `Origin: null` / `file://` with
-  a valid token. Prefer calling from the main process.
+- Any request with an `Origin` header is rejected, including `Origin: null` /
+  `file://`. Call the daemon from the main process, not the renderer.
 - `published` never means public; Context Graph policy controls access.
 - Node tokens, curator keys and recovery artifacts stay outside the renderer.
