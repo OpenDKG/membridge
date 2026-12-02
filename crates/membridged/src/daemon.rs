@@ -1,9 +1,10 @@
 //! Hardened loopback HTTP daemon.
 //!
 //! Every request needs an exact `Host` header and a per-session bearer token.
-//! Browser origins are rejected except the explicit Electron `null` / `file://`
-//! cases, and only after the token check succeeds. The server is intentionally
-//! small: five contract routes plus a health route, JSON only, no CORS wildcard.
+//! Any request carrying an `Origin` header (including `null` and `file://`) is
+//! rejected: legitimate clients are local processes, not browser contexts. The
+//! server is intentionally small: five contract routes plus a health route,
+//! JSON only, no CORS.
 
 use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -27,6 +28,7 @@ const MAX_HEADER_BYTES: usize = 16 * 1024;
 const MAX_BODY_BYTES: usize = 1024 * 1024;
 const MAX_HEADERS: usize = 100;
 const MAX_CONNECTIONS: usize = 64;
+const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
 
 /// Runtime state shared by connection handlers.
 pub struct State {
@@ -65,10 +67,13 @@ pub fn serve(listener: TcpListener, state: Arc<State>) -> io::Result<()> {
         let stream = match incoming {
             Ok(stream) => stream,
             Err(error) => {
-                if error.kind() == io::ErrorKind::Interrupted {
-                    continue;
+                // A transient accept failure (EMFILE, ECONNABORTED, ...) must
+                // not take the listener down.
+                if let Some(delay) = accept_backoff(&error) {
+                    eprintln!("membridged: accept failed: {error}; retrying");
+                    std::thread::sleep(delay);
                 }
-                return Err(error);
+                continue;
             }
         };
 
@@ -91,6 +96,15 @@ pub fn serve(listener: TcpListener, state: Arc<State>) -> io::Result<()> {
     }
 
     Ok(())
+}
+
+/// How long to pause after a failed `accept()`. Interrupted calls retry at once.
+fn accept_backoff(error: &io::Error) -> Option<Duration> {
+    if error.kind() == io::ErrorKind::Interrupted {
+        None
+    } else {
+        Some(ACCEPT_BACKOFF)
+    }
 }
 
 fn handle_connection(stream: &mut TcpStream, state: &State) -> io::Result<()> {
@@ -340,14 +354,11 @@ fn validate_request(request: &Request, state: &State) -> Result<(), HttpError> {
         ));
     }
 
-    if let Some(origin) = single_header(&request.headers, "origin")?
-        && origin != "null"
-        && origin != "file://"
-    {
+    if single_header(&request.headers, "origin")?.is_some() {
         return Err(HttpError::new(
             403,
             "ORIGIN_FORBIDDEN",
-            "browser origin is not allowed",
+            "requests carrying an Origin header are not allowed",
         ));
     }
 
@@ -552,7 +563,7 @@ fn enqueue(state: &State, request: &Request, publish: bool) -> Result<HttpRespon
             memory_id: body.memory_id,
             operation: crate::db::JobOperation::Publish,
             context_graph_id: body.context_graph_id,
-            expected_access_policy: body.expected_access_policy,
+            expected_access_policy: Some(default_policy(body.expected_access_policy)),
             publish_epochs: body.options.and_then(|options| options.publish_epochs),
         }
     } else {
@@ -561,7 +572,7 @@ fn enqueue(state: &State, request: &Request, publish: bool) -> Result<HttpRespon
             memory_id: body.memory_id,
             operation: crate::db::JobOperation::Share,
             context_graph_id: body.context_graph_id,
-            expected_access_policy: body.expected_access_policy,
+            expected_access_policy: Some(default_policy(body.expected_access_policy)),
             publish_epochs: None,
         }
     };
@@ -616,6 +627,13 @@ fn enqueue(state: &State, request: &Request, publish: bool) -> Result<HttpRespon
         202,
         &outcome.job.accepted(outcome.deduplicated),
     ))
+}
+
+/// Share/publish always run the access-policy pre-flight. A caller that does
+/// not state a policy expects `private`, so a wrong graph ID cannot push memory
+/// into an open graph.
+fn default_policy(requested: Option<ExpectedAccessPolicy>) -> ExpectedAccessPolicy {
+    requested.unwrap_or(ExpectedAccessPolicy::Private)
 }
 
 fn get_job(state: &State, job_id: &str) -> Result<HttpResponse, HttpError> {
@@ -758,7 +776,33 @@ fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{constant_time_eq, find_headers_end};
+    use std::io;
+
+    use super::{accept_backoff, constant_time_eq, default_policy, find_headers_end};
+    use crate::db::ExpectedAccessPolicy;
+
+    #[test]
+    fn accept_errors_back_off_instead_of_stopping() {
+        let interrupted = io::Error::from(io::ErrorKind::Interrupted);
+        assert_eq!(accept_backoff(&interrupted), None);
+        for kind in [
+            io::ErrorKind::ConnectionAborted,
+            io::ErrorKind::OutOfMemory,
+            io::ErrorKind::Other,
+        ] {
+            let error = io::Error::from(kind);
+            assert_eq!(accept_backoff(&error), Some(super::ACCEPT_BACKOFF));
+        }
+    }
+
+    #[test]
+    fn missing_access_policy_defaults_to_private() {
+        assert_eq!(default_policy(None), ExpectedAccessPolicy::Private);
+        assert_eq!(
+            default_policy(Some(ExpectedAccessPolicy::Public)),
+            ExpectedAccessPolicy::Public
+        );
+    }
 
     #[test]
     fn constant_time_comparison_matches_bytes() {

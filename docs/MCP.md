@@ -41,8 +41,8 @@ Example client configuration:
 |---|---|---|
 | `memory_remember` | `namespace`, `type`, `title`, `data`, optional `tags`, `visibility` | Local encrypted write. Only `local` visibility is accepted. |
 | `memory_find` | optional `namespace`, `type`, `tags`, `text`, `includeSnapshots`, `limit` | Escaped FTS5 search plus exact tag filters. Returns `{items, rulesStatus, total}`. |
-| `memory_share` | `memoryId`, `contextGraphId`, optional `expectedAccessPolicy` | Enqueues a durable share job. Returns `queued` or `blocked`. |
-| `memory_publish` | `memoryId`, `contextGraphId`, optional `expectedAccessPolicy`, optional `options.publishEpochs` | Enqueues a durable publish job. Always asynchronous. |
+| `memory_share` | `memoryId`, `contextGraphId`, optional `expectedAccessPolicy` (default `private`) | Enqueues a durable share job. Returns `queued` or `blocked`. |
+| `memory_publish` | `memoryId`, `contextGraphId`, optional `expectedAccessPolicy` (default `private`), optional `options.publishEpochs` | Enqueues a durable publish job. Always asynchronous. |
 | `memory_job` | `jobId` | Reads job stage, status, UAL and structured error. |
 
 Tool payloads use the same JSON shapes as the HTTP contract in

@@ -229,6 +229,12 @@ async function startMockNode({ funded }) {
       });
       return;
     }
+    if (request.url === "/api/context-graph/list") {
+      sendJson(response, 200, {
+        contextGraphs: [{ id: "axiom-team", accessPolicy: "private" }],
+      });
+      return;
+    }
     sendJson(response, 404, { error: "not found" });
   });
 
@@ -377,8 +383,9 @@ async function localFlow() {
     const electronOrigin = await rawRequest(`${daemon.baseUrl}/v1/health`, {
       headers: { ...bearer(daemon.token), Origin: "null" },
     });
-    assert.equal(electronOrigin.status, 200);
-    pass("Electron Origin: null is allowed with a valid token");
+    assert.equal(electronOrigin.status, 403);
+    assert.equal(electronOrigin.json.error.code, "ORIGIN_FORBIDDEN");
+    pass("Origin: null is rejected even with a valid token");
 
     const invalidVisibility = await rawRequest(`${daemon.baseUrl}/v1/remember`, {
       method: "POST",

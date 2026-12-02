@@ -21,9 +21,9 @@ operate a public relay in v1.0.
 2. **Loopback only.** Bind to `127.0.0.1`. Require an exact
    `Host: 127.0.0.1:<port>` or `Host: localhost:<port>` and a valid
    `Authorization: Bearer <token>`. No cookie auth, no wildcard CORS.
-3. **Electron origin policy.** Reject arbitrary browser origins. Allow
-   `Origin: null` or `file://` only when the bearer token is valid and the Host
-   check passes. Never allow unauthenticated `Origin: null`.
+3. **No browser origins.** Reject every request that carries an `Origin`
+   header, including `Origin: null` and `file://`. Call the daemon from a
+   local process (for Electron, the main process), not a renderer.
 4. **Encryption at rest.** SQLite3MC with WAL, FTS5 and the database key applied
    before the first header read. The key is random and wrapped with Windows
    DPAPI for the current user.
@@ -58,7 +58,9 @@ operate a public relay in v1.0.
 
 The target Context Graph's own access policy decides who can read shared or
 published assets. `expectedAccessPolicy?: "private" | "public"` is a
-client-side pre-flight guard, not a mutation of node policy.
+client-side pre-flight guard, not a mutation of node policy. It defaults to
+`private`: share/publish to a graph the node reports as `public` fails unless
+the caller explicitly passes `expectedAccessPolicy: "public"`.
 
 ## Client-side signing keys
 

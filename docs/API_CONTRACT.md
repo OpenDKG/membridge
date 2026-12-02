@@ -84,8 +84,9 @@ const shared = await mem.share(item.id, {
 
 Without a usable node the job is still stored durably and returns
 `status: "blocked"` with `state.code` of `node_unavailable` or
-`funding_required`. When the node is ready, `expectedAccessPolicy` is checked
-against the node's Context Graph list before enqueue; a mismatch returns
+`funding_required`. `expectedAccessPolicy` defaults to `"private"`. When the
+node is ready, it is checked against the node's Context Graph list before
+enqueue (and again by the worker); a mismatch returns
 `409 ACCESS_POLICY_MISMATCH` and creates no job. The background worker then
 performs create → write → finalize → share.
 
@@ -107,7 +108,9 @@ const pub = await mem.publish(item.id, {
 //    }
 ```
 
-The daemon accepts a BYO node over `http://` loopback or verified `https://` TLS.
+The daemon accepts a BYO node over `http://` loopback (`127.0.0.1`, `::1`,
+`localhost`) or verified `https://` TLS. Plain `http://` to any other host is
+refused unless `--allow-insecure-http` is passed.
 `publish` is always asynchronous. A `blocked` job is not a success. The worker
 runs create → write → finalize → share → publish and persists each remote stage
 before the next call. A retried create reuses the deterministic asset name, so a

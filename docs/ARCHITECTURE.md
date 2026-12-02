@@ -75,8 +75,8 @@ conflict on retry is resolved from node history, never by minting again.
 ## Trust boundaries
 
 - **Loopback HTTP** is untrusted. Every request needs the per-session bearer
-  token and an exact `Host` header. Browser origins are rejected except the
-  documented Electron `Origin: null` case, and only with a valid token.
+  token and an exact `Host` header. Any request carrying an `Origin` header is
+  rejected, including `Origin: null` and `file://`.
 - **The DKG node** is trusted only through its public HTTP API over `http://`
   loopback or verified `https://` TLS. Internal graph URIs and `_meta` schemas
   are not coupled.

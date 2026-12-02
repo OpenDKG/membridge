@@ -7,7 +7,7 @@
 
 use std::fs;
 use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
+use std::net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -26,13 +26,26 @@ const MAX_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 pub struct NodeConfig {
     pub url: Option<String>,
     pub token_file: Option<PathBuf>,
+    /// Permit plain `http://` to a non-loopback host. Off by default because
+    /// the node bearer token and memory content would travel unencrypted.
+    pub allow_insecure_http: bool,
 }
 
 impl NodeConfig {
     pub fn new(url: Option<String>, token_file: Option<PathBuf>) -> Self {
         let token_file =
             token_file.or_else(|| std::env::var_os("DKG_TOKEN_FILE").map(PathBuf::from));
-        Self { url, token_file }
+        Self {
+            url,
+            token_file,
+            allow_insecure_http: false,
+        }
+    }
+
+    /// Opt in to plain `http://` for non-loopback node hosts.
+    pub fn with_insecure_http(mut self, allow: bool) -> Self {
+        self.allow_insecure_http = allow;
+        self
     }
 
     pub fn is_configured(&self) -> bool {
@@ -58,7 +71,7 @@ pub fn request(
         .url
         .as_deref()
         .ok_or_else(|| "no DKG node is configured".to_owned())?;
-    let url = HttpUrl::parse(url)?;
+    let url = HttpUrl::parse_node(url, config.allow_insecure_http)?;
     let token = match config.token_file.as_deref() {
         Some(path) => Some(read_node_token(path)?),
         None => None,
@@ -108,7 +121,7 @@ pub fn check(config: &NodeConfig) -> Readiness {
         };
     };
 
-    let url = match HttpUrl::parse(url) {
+    let url = match HttpUrl::parse_node(url, config.allow_insecure_http) {
         Ok(url) => url,
         Err(message) => {
             return Readiness::Unavailable {
@@ -283,6 +296,25 @@ impl HttpUrl {
             prefix,
             https,
         })
+    }
+
+    /// Parse a node URL and refuse plain `http://` to anything but a loopback
+    /// host unless the caller explicitly opted in.
+    fn parse_node(raw: &str, allow_insecure_http: bool) -> Result<Self, String> {
+        let url = Self::parse(raw)?;
+        if !url.https && !allow_insecure_http && !url.is_loopback() {
+            return Err(format!(
+                "refusing plain http:// to non-loopback node host {}; use https:// or pass --allow-insecure-http",
+                url.host
+            ));
+        }
+        Ok(url)
+    }
+
+    fn is_loopback(&self) -> bool {
+        let host = self.host.as_str();
+        host.eq_ignore_ascii_case("localhost")
+            || host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
     }
 
     fn socket_addrs(&self) -> Result<Vec<SocketAddr>, String> {
@@ -494,7 +526,7 @@ fn decode_chunked(body: &[u8]) -> Result<Vec<u8>, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{HttpUrl, decode_chunked, parse_response};
+    use super::{HttpUrl, NodeConfig, check, decode_chunked, parse_response, request};
 
     #[test]
     fn parses_http_urls() {
@@ -523,6 +555,46 @@ mod tests {
             b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\n{\"a\":\r\n2\r\n1}\r\n0\r\n\r\n";
         let (_, value) = parse_response(chunked).unwrap();
         assert_eq!(value["a"], 1);
+    }
+
+    #[test]
+    fn plain_http_is_loopback_only_unless_opted_in() {
+        for allowed in [
+            "http://127.0.0.1:9200",
+            "http://localhost:9200",
+            "http://LOCALHOST",
+            "http://[::1]:9200",
+            "https://node.example",
+            "https://203.0.113.7:8443",
+        ] {
+            assert!(HttpUrl::parse_node(allowed, false).is_ok(), "{allowed}");
+        }
+        for refused in [
+            "http://node.example",
+            "http://203.0.113.7:9200",
+            "http://[2001:db8::1]:9200",
+            "http://localhost.evil.example",
+            "http://127.0.0.1.nip.io",
+        ] {
+            let error = HttpUrl::parse_node(refused, false).err().expect(refused);
+            assert!(error.contains("--allow-insecure-http"), "{error}");
+            assert!(HttpUrl::parse_node(refused, true).is_ok(), "{refused}");
+        }
+    }
+
+    #[test]
+    fn request_refuses_remote_plain_http_before_connecting() {
+        let config = NodeConfig {
+            url: Some("http://node.example:9200".to_owned()),
+            token_file: None,
+            allow_insecure_http: false,
+        };
+        let error = request(&config, "GET", "/api/status", None).unwrap_err();
+        assert!(error.contains("--allow-insecure-http"), "{error}");
+        let readiness = check(&config);
+        let blocker = readiness.blocker().expect("http must not be ready");
+        assert_eq!(blocker.code, "node_unavailable");
+        assert!(blocker.message.contains("--allow-insecure-http"));
     }
 
     #[test]

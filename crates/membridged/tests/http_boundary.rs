@@ -167,10 +167,17 @@ fn rejects_bad_host_origin_and_token() {
     assert_eq!(status(&bad_token), 401);
     assert_eq!(json_body(&bad_token)["error"]["code"], "AUTH_INVALID");
 
-    let electron_null = daemon.request(
+    let null_origin = daemon.request(
         "GET /v1/health HTTP/1.1\r\nHost: {host}\r\nOrigin: null\r\nAuthorization: Bearer {token}\r\nConnection: close\r\n\r\n",
     );
-    assert_eq!(status(&electron_null), 200);
+    assert_eq!(status(&null_origin), 403);
+    assert_eq!(json_body(&null_origin)["error"]["code"], "ORIGIN_FORBIDDEN");
+
+    let file_origin = daemon.request(
+        "GET /v1/health HTTP/1.1\r\nHost: {host}\r\nOrigin: file://\r\nAuthorization: Bearer {token}\r\nConnection: close\r\n\r\n",
+    );
+    assert_eq!(status(&file_origin), 403);
+    assert_eq!(json_body(&file_origin)["error"]["code"], "ORIGIN_FORBIDDEN");
 }
 
 #[test]
