@@ -31,6 +31,14 @@ sdks/py/dist/
 .env
 .env.*
 !.env.example
+*.dpapi
+*.token
+*.pfx
+*.p12
+*.pem
+*.pk8
+store.key.*
+session.json
 
 # Editors / OS
 .vscode/

@@ -73,6 +73,7 @@ snapshots and Linux passphrase fallback v1.1 slices are implemented.
 - [Phase 2 report](docs/PHASE_2_REPORT.md)
 - [Windows release and packaging](docs/RELEASE.md)
 - [Install the Windows demo](docs/INSTALL.md)
+- [Publishing checklist](docs/PUBLISHING_CHECKLIST.md)
 - [Changelog](CHANGELOG.md)
 - [Code signing policy](docs/CODE_SIGNING.md)
 - [Verifying a release](docs/VERIFYING_RELEASES.md)

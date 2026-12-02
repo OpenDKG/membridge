@@ -28,6 +28,9 @@ verified, so both Phase 0 gates are green.
   `membridge (demo)` and the release notes warn that it is unsigned.
 - SignPath Foundation policy and release-verification docs are prepared. The
   application waits for a public repository, MFA and a published release.
+- Secret scan of 107 commits found no sensitive files or high-confidence token
+  patterns; the repeatable pre-public checks are in
+  [PUBLISHING_CHECKLIST.md](PUBLISHING_CHECKLIST.md).
 - Python SDK v1.1 slice landed under `sdks/py` with dependency-free HTTP calls
   and integration tests.
 - Signed delta snapshots landed: signed `kind: delta` + `baseVersion`, atomic
