@@ -76,6 +76,7 @@ snapshots and Linux passphrase fallback v1.1 slices are implemented.
 - [Publishing checklist](docs/PUBLISHING_CHECKLIST.md)
 - [Changelog](CHANGELOG.md)
 - [Code signing policy](docs/CODE_SIGNING.md)
+- [SignPath application draft](docs/SIGNPATH_APPLICATION.md)
 - [Verifying a release](docs/VERIFYING_RELEASES.md)
 - [Axiom integration handoff](docs/AXIOM_INTEGRATION.md)
 - [Client-side EIP-712 signing](docs/CLIENT_SIGNING.md)

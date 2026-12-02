@@ -102,7 +102,8 @@ it. The SDK and MCP adapter do not contact third-party services on their own.
 2. Enable multi-factor authentication on GitHub.
 3. Create a release in the form that should be signed.
 4. Apply at <https://signpath.org/apply.html> with the repository URL, MIT
-   license, a short project description and a link to this policy.
+   license, a short project description and a link to this policy. The
+   copy-paste draft is in [SIGNPATH_APPLICATION.md](SIGNPATH_APPLICATION.md).
 5. After acceptance, create the SignPath project, link the GitHub.com trusted
    build system, add the artifact configuration and signing policy, then add the
    `SIGNPATH_API_TOKEN` secret and the SignPath slugs to the release workflow.
