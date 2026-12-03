@@ -74,6 +74,7 @@ pub fn serve(listener: TcpListener, state: Arc<State>) -> io::Result<()> {
 
         if active.fetch_add(1, Ordering::AcqRel) >= MAX_CONNECTIONS {
             active.fetch_sub(1, Ordering::AcqRel);
+            let _ = stream.set_write_timeout(Some(Duration::from_millis(500)));
             let _ = write_response(
                 &mut &stream,
                 &HttpResponse::error(503, "busy", "too many concurrent connections"),
@@ -576,7 +577,7 @@ fn enqueue(state: &State, request: &Request, publish: bool) -> Result<HttpRespon
     }
 
     let readiness = node::check(&state.node);
-    let blocker = readiness.blocker();
+    let blocker = readiness.blocker_for(new_job.operation);
 
     if blocker.is_none()
         && let Some(expected) = new_job.expected_access_policy
@@ -732,6 +733,7 @@ fn reason_phrase(status: u16) -> &'static str {
         403 => "Forbidden",
         404 => "Not Found",
         405 => "Method Not Allowed",
+        409 => "Conflict",
         411 => "Length Required",
         413 => "Content Too Large",
         431 => "Request Header Fields Too Large",
@@ -771,5 +773,6 @@ mod tests {
     fn finds_header_boundary() {
         assert_eq!(find_headers_end(b"a\r\n\r\nb"), Some(1));
         assert_eq!(find_headers_end(b"abc"), None);
+        assert_eq!(super::reason_phrase(409), "Conflict");
     }
 }

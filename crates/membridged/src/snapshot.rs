@@ -397,10 +397,13 @@ pub fn verify_bundle(
     if bundle.manifest.expires_at <= bundle.manifest.issued_at {
         return Err(SnapshotError::Invalid("expiresAt must be after issuedAt"));
     }
+    validate_timestamp(now)?;
     if bundle.manifest.expires_at.as_str() <= now {
         return Err(SnapshotError::Expired(bundle.manifest.expires_at.clone()));
     }
-    if bundle.manifest.issued_at > time::rfc3339_after_secs(300) {
+    let max_issued_at = time::rfc3339_add_secs(now, 300)
+        .ok_or(SnapshotError::Invalid("invalid verification timestamp"))?;
+    if bundle.manifest.issued_at > max_issued_at {
         return Err(SnapshotError::NotYetValid(
             bundle.manifest.issued_at.clone(),
         ));
@@ -652,6 +655,7 @@ mod tests {
             verify_bundle(&future, &registry, &time::now_rfc3339()),
             Err(SnapshotError::NotYetValid(_))
         ));
+        assert!(verify_bundle(&future, &registry, "2099-01-01T00:00:00.000Z").is_ok());
     }
 
     #[test]

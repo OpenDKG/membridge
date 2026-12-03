@@ -775,7 +775,7 @@ impl Database {
         let Some(row) = rows.first() else {
             return Ok(None);
         };
-        let work = job_work_from_row(row)?;
+        let mut work = job_work_from_row(row)?;
 
         let changed = self.store.execute(
             "UPDATE outbox_jobs \
@@ -786,6 +786,7 @@ impl Database {
         if changed == 0 {
             return Ok(None);
         }
+        work.attempts += 1;
         Ok(Some(work))
     }
 

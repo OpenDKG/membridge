@@ -34,6 +34,68 @@ pub fn rfc3339_from_unix_ms(unix_ms: u64) -> String {
     format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}.{millis:03}Z")
 }
 
+/// RFC 3339 timestamp `seconds` after `base`, which must be in fixed UTC form
+/// `YYYY-MM-DDTHH:MM:SS.mmmZ`.
+pub fn rfc3339_add_secs(base: &str, seconds: u64) -> Option<String> {
+    let unix_ms = parse_rfc3339_unix_ms(base)?;
+    let updated = unix_ms.checked_add(seconds.checked_mul(1_000)?)?;
+    Some(rfc3339_from_unix_ms(updated))
+}
+
+/// Parse fixed-width UTC `YYYY-MM-DDTHH:MM:SS.mmmZ` into Unix milliseconds.
+pub fn parse_rfc3339_unix_ms(value: &str) -> Option<u64> {
+    let bytes = value.as_bytes();
+    if bytes.len() != 24
+        || bytes[4] != b'-'
+        || bytes[7] != b'-'
+        || bytes[10] != b'T'
+        || bytes[13] != b':'
+        || bytes[16] != b':'
+        || bytes[19] != b'.'
+        || bytes[23] != b'Z'
+    {
+        return None;
+    }
+
+    let year = value[0..4].parse::<i64>().ok()?;
+    let month = value[5..7].parse::<u32>().ok()?;
+    let day = value[8..10].parse::<u32>().ok()?;
+    let hour = value[11..13].parse::<u64>().ok()?;
+    let minute = value[14..16].parse::<u64>().ok()?;
+    let second = value[17..19].parse::<u64>().ok()?;
+    let millis = value[20..23].parse::<u64>().ok()?;
+
+    if !(1..=12).contains(&month)
+        || !(1..=31).contains(&day)
+        || hour > 23
+        || minute > 59
+        || second > 59
+    {
+        return None;
+    }
+
+    let days = days_from_civil(year, month, day);
+    if days < 0 || civil_from_days(days) != (year, month, day) {
+        return None;
+    }
+
+    let secs = (days as u64)
+        .checked_mul(86_400)?
+        .checked_add(hour * 3_600 + minute * 60 + second)?;
+    secs.checked_mul(1_000)?.checked_add(millis)
+}
+
+/// Howard Hinnant's `days_from_civil` algorithm.
+fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
+    let year = year - i64::from(month <= 2);
+    let era = if year >= 0 { year } else { year - 399 } / 400;
+    let year_of_era = year - era * 400;
+    let month_prime = if month > 2 { month - 3 } else { month + 9 } as i64;
+    let day_of_year = (153 * month_prime + 2) / 5 + i64::from(day) - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    era * 146_097 + day_of_era - 719_468
+}
+
 /// Howard Hinnant's `civil_from_days` algorithm.
 fn civil_from_days(days_since_epoch: i64) -> (i64, u32, u32) {
     let z = days_since_epoch + 719_468;
@@ -88,5 +150,21 @@ mod tests {
     #[test]
     fn civil_days_round_trip_known_leap_day() {
         assert_eq!(civil_from_days(19_782), (2024, 2, 29));
+    }
+
+    #[test]
+    fn parses_and_adds_seconds_to_rfc3339() {
+        assert_eq!(
+            super::parse_rfc3339_unix_ms("1970-01-01T00:00:00.000Z"),
+            Some(0)
+        );
+        assert_eq!(
+            super::rfc3339_add_secs("2026-12-31T23:58:00.500Z", 300),
+            Some("2027-01-01T00:03:00.500Z".to_owned())
+        );
+        assert_eq!(
+            super::parse_rfc3339_unix_ms("2026-02-30T00:00:00.000Z"),
+            None
+        );
     }
 }

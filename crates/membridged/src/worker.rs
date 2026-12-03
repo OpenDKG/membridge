@@ -54,7 +54,7 @@ impl Worker {
 
     fn process(&self, mut job: JobWork) -> Result<(), WorkerError> {
         let readiness = self.bridge.readiness();
-        if let Some(blocker) = readiness.blocker() {
+        if let Some(blocker) = readiness.blocker_for(job.operation) {
             self.lock()?
                 .block_job(&job.job_id, blocker.code, &blocker.message, RECHECK_SECS)?;
             return Ok(());
@@ -573,6 +573,22 @@ mod tests {
         assert_eq!(job.ual, None);
         let memories = db.lock().unwrap().find(FindQuery::default()).unwrap();
         assert_eq!(memories.items[0].visibility, Visibility::Shared);
+    }
+
+    #[test]
+    fn share_succeeds_even_when_node_has_zero_funding() {
+        let db = setup(JobOperation::Share);
+        let bridge = std::sync::Arc::new(FakeBridge::new());
+        bridge.state.lock().unwrap().readiness = Readiness::FundingRequired {
+            message: "zero balance".to_owned(),
+        };
+        let worker = Worker::new(std::sync::Arc::clone(&db), bridge.clone());
+
+        let job_id = run(&worker);
+        let job = db.lock().unwrap().get_job(&job_id).unwrap().unwrap();
+        assert_eq!(job.status, crate::db::JobStatus::Succeeded);
+        assert_eq!(job.ual, None);
+        assert!(bridge.calls().iter().any(|call| call == "share"));
     }
 
     #[test]

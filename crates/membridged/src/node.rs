@@ -14,7 +14,7 @@ use std::time::Duration;
 use serde_json::Value;
 use zeroize::Zeroizing;
 
-use crate::db::JobBlocker;
+use crate::db::{JobBlocker, JobOperation};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -85,16 +85,27 @@ pub enum Readiness {
 impl Readiness {
     /// Convert a non-ready state into the durable blocker stored on the job.
     pub fn blocker(&self) -> Option<JobBlocker> {
+        self.blocker_for(JobOperation::Publish)
+    }
+
+    /// Convert a non-ready state into a blocker for the given operation.
+    ///
+    /// Sharing (WM -> SWM) is off-chain and free on DKG V10, so zero wallet
+    /// balances only block publish (SWM -> VM) jobs.
+    pub fn blocker_for(&self, operation: JobOperation) -> Option<JobBlocker> {
         match self {
             Self::Ready => None,
             Self::Unavailable { code, message } => Some(JobBlocker {
                 code,
                 message: message.clone(),
             }),
-            Self::FundingRequired { message } => Some(JobBlocker {
-                code: "funding_required",
-                message: message.clone(),
-            }),
+            Self::FundingRequired { message } => match operation {
+                JobOperation::Share => None,
+                JobOperation::Publish => Some(JobBlocker {
+                    code: "funding_required",
+                    message: message.clone(),
+                }),
+            },
         }
     }
 }
@@ -285,6 +296,24 @@ impl HttpUrl {
         })
     }
 
+    fn host_for_url(&self) -> String {
+        if self.host.contains(':') {
+            format!("[{}]", self.host)
+        } else {
+            self.host.clone()
+        }
+    }
+
+    fn host_header(&self) -> String {
+        let default_port = if self.https { 443 } else { 80 };
+        let host = self.host_for_url();
+        if self.port == default_port {
+            host
+        } else {
+            format!("{host}:{}", self.port)
+        }
+    }
+
     fn socket_addrs(&self) -> Result<Vec<SocketAddr>, String> {
         (self.host.as_str(), self.port)
             .to_socket_addrs()
@@ -318,11 +347,7 @@ fn send_json(
     let _ = stream.set_write_timeout(Some(timeout));
 
     let path = format!("{}{route}", url.prefix);
-    let host_header = if url.port == 80 {
-        url.host.clone()
-    } else {
-        format!("{}:{}", url.host, url.port)
-    };
+    let host_header = url.host_header();
     let body_text = match body {
         Some(body) => Some(
             serde_json::to_string(body)
@@ -385,7 +410,12 @@ fn send_json_tls(
         .map_err(|_| "DKG node TLS client could not be created".to_owned())?;
     let method = reqwest::Method::from_bytes(method.as_bytes())
         .map_err(|_| "DKG node request method is invalid".to_owned())?;
-    let target = format!("https://{}:{}{}{route}", url.host, url.port, url.prefix);
+    let target = format!(
+        "https://{}:{}{}{route}",
+        url.host_for_url(),
+        url.port,
+        url.prefix
+    );
     let mut request = client
         .request(method, target)
         .header(reqwest::header::ACCEPT, "application/json");
@@ -404,13 +434,18 @@ fn send_json_tls(
         .send()
         .map_err(|_| "DKG node TLS request failed".to_owned())?;
     let status = response.status().as_u16();
-    let text = response
-        .text()
+    let mut bytes = Vec::new();
+    response
+        .take(MAX_RESPONSE_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
         .map_err(|_| "DKG node TLS response could not be read".to_owned())?;
-    if text.is_empty() {
+    if bytes.len() > MAX_RESPONSE_BYTES {
+        return Err("DKG node response exceeded the size limit".to_owned());
+    }
+    if bytes.is_empty() {
         return Ok((status, Value::Null));
     }
-    let value = serde_json::from_str(&text)
+    let value = serde_json::from_slice(&bytes)
         .map_err(|_| "DKG node returned a non-JSON response".to_owned())?;
     Ok((status, value))
 }
@@ -509,6 +544,11 @@ mod tests {
         let url = HttpUrl::parse("https://node.example").unwrap();
         assert!(url.https);
         assert_eq!(url.port, 443);
+        assert_eq!(url.host_header(), "node.example");
+
+        let ipv6 = HttpUrl::parse("https://[::1]:9200/base").unwrap();
+        assert_eq!(ipv6.host_for_url(), "[::1]");
+        assert_eq!(ipv6.host_header(), "[::1]:9200");
         assert!(HttpUrl::parse("ftp://node.example").is_err());
     }
 
