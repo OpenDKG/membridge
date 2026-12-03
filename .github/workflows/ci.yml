@@ -61,7 +61,7 @@ jobs:
           powershell -ExecutionPolicy Bypass -File scripts/msi.ps1 -Version 0.1.0 -WixBin $wix
 
       - name: Upload MSI
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: membridge-msi
           path: artifacts/release/membridge-0.1.0-win-x64.msi
@@ -99,7 +99,7 @@ jobs:
         run: cargo run --release --bin gate02 -- --work-dir artifacts/gate02
 
       - name: Upload Gate 0.2 report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: gate02-report
           path: artifacts/gate02
