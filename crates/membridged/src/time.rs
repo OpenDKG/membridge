@@ -17,7 +17,12 @@ pub fn now_rfc3339() -> String {
 
 /// RFC 3339 timestamp `seconds` from now.
 pub fn rfc3339_after_secs(seconds: u64) -> String {
-    rfc3339_from_unix_ms(now_unix_ms() as u64 + seconds * 1_000)
+    rfc3339_from_unix_ms((now_unix_ms() as u64).saturating_add(seconds.saturating_mul(1_000)))
+}
+
+/// RFC 3339 timestamp `seconds` before now.
+pub fn rfc3339_before_secs(seconds: u64) -> String {
+    rfc3339_from_unix_ms((now_unix_ms() as u64).saturating_sub(seconds.saturating_mul(1_000)))
 }
 
 /// Format a Unix millisecond timestamp as RFC 3339 UTC.

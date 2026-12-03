@@ -68,6 +68,9 @@ pub enum SnapshotError {
 
     #[error("delta base version {expected} does not match active version {actual}")]
     DeltaBase { expected: i64, actual: i64 },
+
+    #[error("snapshot download failed: {0}")]
+    Fetch(String),
 }
 
 /// How a bundle relates to the active snapshot.
@@ -324,6 +327,86 @@ pub fn sign_bundle_with_options(
         return Err(SnapshotError::TooLarge);
     }
     Ok(compressed)
+}
+
+/// Download a compressed snapshot bundle with a hard compressed-size cap.
+///
+/// Requires `https://` by default. Plain `http://` is permitted only for
+/// loopback hosts (`127.0.0.1`, `localhost`, `[::1]`) when
+/// `allow_loopback_http` is set.
+pub fn fetch_bundle(url: &str, allow_loopback_http: bool) -> Result<Vec<u8>, SnapshotError> {
+    validate_fetch_url(url, allow_loopback_http)?;
+
+    let redirect_policy = reqwest::redirect::Policy::custom(move |attempt| {
+        if attempt.previous().len() >= 5 {
+            attempt.error("too many redirects")
+        } else if validate_fetch_url(attempt.url().as_str(), allow_loopback_http).is_err() {
+            attempt.error("redirect target violates HTTPS policy")
+        } else {
+            attempt.follow()
+        }
+    });
+
+    let client = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(30))
+        .redirect(redirect_policy)
+        .build()
+        .map_err(|error| SnapshotError::Fetch(error.to_string()))?;
+
+    let response = client
+        .get(url)
+        .header(reqwest::header::ACCEPT, "application/octet-stream")
+        .send()
+        .map_err(|error| SnapshotError::Fetch(error.to_string()))?;
+
+    if !response.status().is_success() {
+        return Err(SnapshotError::Fetch(format!(
+            "server returned HTTP {}",
+            response.status().as_u16()
+        )));
+    }
+
+    if let Some(length) = response.content_length()
+        && length > MAX_BUNDLE_BYTES as u64
+    {
+        return Err(SnapshotError::TooLarge);
+    }
+
+    let mut bytes = Vec::new();
+    response
+        .take(MAX_BUNDLE_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > MAX_BUNDLE_BYTES {
+        return Err(SnapshotError::TooLarge);
+    }
+    Ok(bytes)
+}
+
+fn validate_fetch_url(raw: &str, allow_loopback_http: bool) -> Result<(), SnapshotError> {
+    let url = raw.trim();
+    if let Some(rest) = url.strip_prefix("https://") {
+        if rest.is_empty() || rest.starts_with('/') {
+            return Err(SnapshotError::Invalid("snapshot URL is missing a host"));
+        }
+        return Ok(());
+    }
+    if allow_loopback_http && let Some(rest) = url.strip_prefix("http://") {
+        let authority = rest.split('/').next().unwrap_or_default();
+        let is_loopback = authority == "127.0.0.1"
+            || authority.starts_with("127.0.0.1:")
+            || authority.eq_ignore_ascii_case("localhost")
+            || authority
+                .get(..10)
+                .is_some_and(|prefix| prefix.eq_ignore_ascii_case("localhost:"))
+            || authority == "[::1]"
+            || authority.starts_with("[::1]:");
+        if is_loopback {
+            return Ok(());
+        }
+    }
+    Err(SnapshotError::Invalid(
+        "snapshot URL must use https:// (or loopback http:// with --allow-loopback-http)",
+    ))
 }
 
 /// Verify a compressed bundle against the pinned registry at `now`.
@@ -681,6 +764,47 @@ mod tests {
             verify_bundle(&oversized, &registry, &time::now_rfc3339()),
             Err(SnapshotError::TooLarge)
         ));
+    }
+
+    #[test]
+    fn fetch_bundle_enforces_https_and_downloads_loopback_when_allowed() {
+        assert!(matches!(
+            super::fetch_bundle("http://example.com/rules.mbsnap", false),
+            Err(SnapshotError::Invalid(_))
+        ));
+        assert!(matches!(
+            super::fetch_bundle("http://example.com/rules.mbsnap", true),
+            Err(SnapshotError::Invalid(_))
+        ));
+        assert!(matches!(
+            super::fetch_bundle("http://127.0.0.1:9999/rules.mbsnap", false),
+            Err(SnapshotError::Invalid(_))
+        ));
+
+        let (pair, key_id, registry) = key_setup();
+        let bundle = sign_bundle(&pair, &key_id, 1, records(), None, None).unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let payload = bundle.clone();
+        let server = std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut req = [0_u8; 1024];
+            let _ = stream.read(&mut req);
+            let header = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                payload.len()
+            );
+            stream.write_all(header.as_bytes()).unwrap();
+            stream.write_all(&payload).unwrap();
+        });
+
+        let downloaded =
+            super::fetch_bundle(&format!("http://127.0.0.1:{port}/rules.mbsnap"), true).unwrap();
+        server.join().unwrap();
+        assert_eq!(downloaded, bundle);
+        let verified = verify_bundle(&downloaded, &registry, &time::now_rfc3339()).unwrap();
+        assert_eq!(verified.manifest.version, 1);
     }
 
     fn gzip(bytes: &[u8]) -> Vec<u8> {

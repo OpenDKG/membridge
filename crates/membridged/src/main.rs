@@ -16,7 +16,7 @@ use membridge::db::Database;
 use membridge::export;
 use membridge::keystore::{self, Paths};
 use membridge::node::NodeConfig;
-use membridge::snapshot::{KeyRegistry, verify_bundle};
+use membridge::snapshot::{KeyRegistry, fetch_bundle, verify_bundle};
 use membridge::worker;
 use serde_json::json;
 
@@ -51,6 +51,23 @@ enum Command {
     Doctor(DoctorArgs),
     /// Copy the encrypted database after a WAL checkpoint.
     Backup(BackupArgs),
+    /// Prune old audit events, terminal jobs, and inactive snapshot records, then compact.
+    Prune(PruneArgs),
+}
+
+#[derive(Debug, Args)]
+struct PruneArgs {
+    /// Data directory. Defaults to %LOCALAPPDATA%\membridge on Windows.
+    #[arg(long)]
+    data_dir: Option<PathBuf>,
+
+    /// Keep audit events and completed/failed outbox jobs newer than this many days.
+    #[arg(long, default_value_t = 30)]
+    retain_days: u64,
+
+    /// Skip SQLite VACUUM after pruning (still runs WAL checkpoint).
+    #[arg(long)]
+    no_vacuum: bool,
 }
 
 #[derive(Debug, Args)]
@@ -91,8 +108,29 @@ enum SnapshotAction {
     Verify(SnapshotVerifyArgs),
     /// Verify and atomically apply a bundle.
     Apply(SnapshotApplyArgs),
+    /// Download a signed bundle over HTTPS, verify it, and apply it if newer.
+    Pull(SnapshotPullArgs),
     /// Show the active snapshot and rules freshness.
     Status(DataArgs),
+}
+
+#[derive(Debug, Args)]
+struct SnapshotPullArgs {
+    /// HTTPS URL of the compressed signed snapshot bundle.
+    #[arg(long)]
+    url: String,
+
+    /// Pinned key registry JSON.
+    #[arg(long)]
+    keys: PathBuf,
+
+    /// Data directory. Defaults to %LOCALAPPDATA%\membridge on Windows.
+    #[arg(long)]
+    data_dir: Option<PathBuf>,
+
+    /// Allow plain http:// for loopback URLs (127.0.0.1 / localhost) in local testing.
+    #[arg(long)]
+    allow_loopback_http: bool,
 }
 
 #[derive(Debug, Args)]
@@ -228,7 +266,19 @@ fn run() -> Result<()> {
         Command::Snapshot(args) => snapshot(&args),
         Command::Doctor(args) => doctor(&args),
         Command::Backup(args) => backup(&args),
+        Command::Prune(args) => prune(&args),
     }
+}
+
+fn prune(args: &PruneArgs) -> Result<()> {
+    let paths = Paths::resolve(args.data_dir.as_deref()).context("resolve data directory")?;
+    let key = keystore::load_or_create_key(&paths).context("open DPAPI database key")?;
+    let database = Database::open(&paths.db_path, &key).context("open encrypted store")?;
+    let report = database
+        .prune(args.retain_days, !args.no_vacuum)
+        .context("prune local store")?;
+    println!("{}", serde_json::to_string_pretty(&report)?);
+    Ok(())
 }
 
 fn backup(args: &BackupArgs) -> Result<()> {
@@ -452,6 +502,32 @@ fn snapshot(args: &SnapshotArgs) -> Result<()> {
             database
                 .apply_snapshot(&verified)
                 .context("apply signed snapshot")?;
+            println!("applied snapshot: {}", verified.manifest.snapshot_id);
+            println!("version: {}", verified.manifest.version);
+            println!("records: {}", verified.manifest.record_count);
+            Ok(())
+        }
+        SnapshotAction::Pull(args) => {
+            let registry_bytes =
+                fs::read(&args.keys).with_context(|| format!("read {}", args.keys.display()))?;
+            let registry = KeyRegistry::from_json(&registry_bytes).context("parse key registry")?;
+            let bundle_bytes = fetch_bundle(&args.url, args.allow_loopback_http)
+                .context("download signed snapshot")?;
+            let verified = verify_bundle(&bundle_bytes, &registry, &membridge::time::now_rfc3339())
+                .context("verify downloaded snapshot")?;
+            let paths =
+                Paths::resolve(args.data_dir.as_deref()).context("resolve data directory")?;
+            let key = keystore::load_or_create_key(&paths).context("open DPAPI database key")?;
+            let database = Database::open(&paths.db_path, &key).context("open encrypted store")?;
+            if let Some(active) = database.active_snapshot().context("read active snapshot")?
+                && active.version == verified.manifest.version
+            {
+                println!("up to date: version {}", active.version);
+                return Ok(());
+            }
+            database
+                .apply_snapshot(&verified)
+                .context("apply downloaded snapshot")?;
             println!("applied snapshot: {}", verified.manifest.snapshot_id);
             println!("version: {}", verified.manifest.version);
             println!("records: {}", verified.manifest.record_count);

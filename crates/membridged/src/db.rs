@@ -347,6 +347,17 @@ pub struct JobState {
     pub retryable: bool,
 }
 
+/// Result of pruning old local history and compacting the database.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PruneReport {
+    pub cutoff: String,
+    pub deleted_audit_events: usize,
+    pub deleted_outbox_jobs: usize,
+    pub deleted_inactive_snapshot_records: usize,
+    pub vacuumed: bool,
+}
+
 /// Result of enqueueing a job.
 #[derive(Debug, Clone)]
 pub struct EnqueueOutcome {
@@ -1069,6 +1080,12 @@ impl Database {
                 "UPDATE snapshot_manifests SET active = 1 WHERE snapshot_id = ?1",
                 &[SqlValue::Text(&manifest.snapshot_id)],
             )?;
+            // Keep snapshot_manifests rows for monotonic anti-rollback, but
+            // drop superseded record bodies so repeated updates stay compact.
+            tx.execute(
+                "DELETE FROM snapshot_records WHERE snapshot_id != ?1",
+                &[SqlValue::Text(&manifest.snapshot_id)],
+            )?;
             insert_audit(
                 tx,
                 "daemon",
@@ -1079,6 +1096,59 @@ impl Database {
             Ok(())
         })?;
         Ok(())
+    }
+
+    /// Prune old audit events, terminal outbox jobs, and inactive snapshot records.
+    ///
+    /// Local memories and active snapshot records are never deleted by pruning.
+    pub fn prune(&self, retain_days: u64, vacuum: bool) -> Result<PruneReport, DbError> {
+        let cutoff = crate::time::rfc3339_before_secs(retain_days.saturating_mul(86_400));
+        self.prune_before(&cutoff, vacuum)
+    }
+
+    /// Prune rows older than an explicit RFC 3339 UTC cutoff timestamp.
+    pub fn prune_before(&self, cutoff: &str, vacuum: bool) -> Result<PruneReport, DbError> {
+        let (deleted_audit_events, deleted_outbox_jobs, deleted_inactive_snapshot_records) =
+            self.store.transaction(|tx| {
+                let audits = tx.execute(
+                    "DELETE FROM audit_events WHERE timestamp < ?1",
+                    &[SqlValue::Text(cutoff)],
+                )?;
+                let jobs = tx.execute(
+                    "DELETE FROM outbox_jobs \
+                     WHERE status IN ('succeeded', 'failed') AND updated_at < ?1",
+                    &[SqlValue::Text(cutoff)],
+                )?;
+                let snapshots = tx.execute(
+                    "DELETE FROM snapshot_records \
+                     WHERE snapshot_id NOT IN (SELECT snapshot_id FROM snapshot_manifests WHERE active = 1)",
+                    &[],
+                )?;
+                let metadata = json!({
+                    "cutoff": cutoff,
+                    "deletedAuditEvents": audits,
+                    "deletedOutboxJobs": jobs,
+                    "deletedInactiveSnapshotRecords": snapshots,
+                    "vacuum": vacuum,
+                })
+                .to_string();
+                insert_audit(tx, "daemon", "prune", None, &metadata)?;
+                Ok((audits, jobs, snapshots))
+            })?;
+
+        self.checkpoint()?;
+        if vacuum {
+            self.store.exec_batch("VACUUM")?;
+            self.checkpoint()?;
+        }
+
+        Ok(PruneReport {
+            cutoff: cutoff.to_owned(),
+            deleted_audit_events,
+            deleted_outbox_jobs,
+            deleted_inactive_snapshot_records,
+            vacuumed: vacuum,
+        })
     }
 
     /// Flush the WAL so the encrypted database file is self-contained.
@@ -1895,5 +1965,53 @@ mod tests {
             publish_epochs: None,
         };
         assert!(db.enqueue_job(missing, "key-2", None).is_err());
+    }
+
+    #[test]
+    fn prune_removes_old_audits_and_terminal_jobs_without_touching_memories() {
+        let db = temp_database();
+        let mem = db.remember(memory()).unwrap();
+
+        let completed = db
+            .enqueue_job(
+                NewJob {
+                    memory_id: mem.id.clone(),
+                    operation: JobOperation::Share,
+                    context_graph_id: "axiom-team".to_owned(),
+                    expected_access_policy: None,
+                    publish_epochs: None,
+                },
+                "prune-completed",
+                None,
+            )
+            .unwrap()
+            .job;
+        db.complete_job(&completed.job_id, None, super::Visibility::Shared)
+            .unwrap();
+
+        let queued = db
+            .enqueue_job(
+                NewJob {
+                    memory_id: mem.id.clone(),
+                    operation: JobOperation::Publish,
+                    context_graph_id: "axiom-team".to_owned(),
+                    expected_access_policy: None,
+                    publish_epochs: Some(2),
+                },
+                "prune-queued",
+                None,
+            )
+            .unwrap()
+            .job;
+
+        // Cutoff in the future prunes existing audit_events and succeeded jobs,
+        // but keeps local memories and non-terminal jobs intact.
+        let report = db.prune_before("2099-01-01T00:00:00.000Z", true).unwrap();
+        assert!(report.deleted_audit_events >= 1);
+        assert_eq!(report.deleted_outbox_jobs, 1);
+        assert!(report.vacuumed);
+        assert!(db.get_memory(&mem.id).unwrap().is_some());
+        assert!(db.get_job(&completed.job_id).unwrap().is_none());
+        assert!(db.get_job(&queued.job_id).unwrap().is_some());
     }
 }
