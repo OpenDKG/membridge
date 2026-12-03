@@ -138,6 +138,125 @@ tests/
 docs/               gates, compatibility, security and design notes
 ```
 
+## Integrate into your application
+
+### 1. Desktop & Electron apps (e.g. Axiom)
+
+Start `membridged` as a managed child process from your app's main process with a
+configurable `--data-dir` (can live off `C:`), then read the current-user-only
+`session.token` file and talk to the loopback HTTP API:
+
+```powershell
+membridged.exe serve --data-dir "D:\AppData\membridge" --port 47192
+```
+
+For optional DKG V10 uplift (local or remote BYO node):
+
+```powershell
+membridged.exe serve `
+  --data-dir "D:\AppData\membridge" `
+  --port 47192 `
+  --node-url "https://your-dkg-node.example" `
+  --node-token-file "D:\AppData\dkg-node.token"
+```
+
+### 2. TypeScript / Node.js thin client (`membridge-client`)
+
+Zero native addons — pure `fetch` over loopback HTTP:
+
+```ts
+import { readFileSync } from "node:fs";
+import { createMembridgeClient } from "membridge-client";
+
+const token = readFileSync("D:\\AppData\\membridge\\session.token", "utf8").trim();
+const mem = createMembridgeClient({ baseUrl: "http://127.0.0.1:47192", token });
+
+// 1. Local encrypted write (offline, <10ms)
+const item = await mem.remember({
+  namespace: "my-app",
+  type: "finding",
+  title: "Unrestricted tool execution detected",
+  tags: ["security", "high"],
+  data: { ruleId: "BB-042", severity: "high" },
+});
+
+// 2. Parameterized SQLite + escaped FTS5 search (+ optional signed baseline rules)
+const found = await mem.find({
+  namespace: "my-app",
+  text: "unrestricted tool",
+  includeSnapshots: true,
+  limit: 20,
+});
+
+// 3. Optional WM -> SWM share (free on DKG V10, bare Context Graph ID)
+const shared = await mem.share(item.id, {
+  contextGraphId: "team-workspace",
+  expectedAccessPolicy: "private",
+});
+
+// 4. Optional SWM -> VM on-chain publish (async, returns real UAL via getJob)
+const pub = await mem.publish(item.id, {
+  contextGraphId: "team-workspace",
+  expectedAccessPolicy: "private",
+  options: { publishEpochs: 2 },
+});
+
+// 5. Poll durable outbox job state
+const job = await mem.getJob(pub.jobId);
+```
+
+### 3. Python thin client (`sdks/py`)
+
+Zero external dependencies (Python standard library only):
+
+```python
+from pathlib import Path
+from membridge_client import MembridgeClient
+
+token = Path(r"D:\AppData\membridge\session.token").read_text(encoding="utf-8").strip()
+client = MembridgeClient(base_url="http://127.0.0.1:47192", token=token)
+
+item = client.remember(
+    namespace="my-app",
+    memory_type="note",
+    title="Release audit note",
+    tags=["audit"],
+    data={"status": "verified"},
+)
+results = client.find(namespace="my-app", text="audit", include_snapshots=True)
+```
+
+### 4. MCP stdio adapter for Claude Code & Cursor (`membridge-mcp`)
+
+Exposes exactly 5 tools (`memory_remember`, `memory_find`, `memory_share`,
+`memory_publish`, `memory_job`) so multiple AI hosts and your desktop app share
+one encrypted daemon without SQLite lock errors:
+
+```json
+{
+  "mcpServers": {
+    "membridge": {
+      "command": "C:\\Program Files\\membridge\\membridge-mcp.exe",
+      "args": ["--base-url", "http://127.0.0.1:47192"]
+    }
+  }
+}
+```
+
+### 5. Signed snapshots & disk retention (`snapshot pull` + `prune`)
+
+Pull signed full or delta baseline bundles over HTTPS (enforces 8 MiB compressed
+/ 32 MiB decompressed caps, Ed25519 signature verification, expiry, and
+anti-rollback) and prune old audit history + compact SQLite:
+
+```powershell
+# Download, verify, and atomically apply a signed baseline or delta bundle
+membridged.exe snapshot pull --url "https://rules.example/baseline.mbsnap" --keys "registry.json" --data-dir "D:\AppData\membridge"
+
+# Prune audit events & terminal jobs older than 30 days, checkpoint WAL, and VACUUM
+membridged.exe prune --data-dir "D:\AppData\membridge" --retain-days 30
+```
+
 ## Run locally
 
 ```powershell
