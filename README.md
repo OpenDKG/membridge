@@ -2,10 +2,50 @@
 
 Local-first encrypted memory daemon and 5-call bridge for OriginTrail DKG V10.
 
-`membridge` gives desktop applications and AI agents a small, stable memory API
-without requiring them to embed a full DKG node or learn its complete tool
-surface. Local memory stays encrypted on disk and only leaves the machine after
-an explicit `share` or `publish` request.
+**Website:** <https://opendkg.org/membridge/>
+
+`membridge` gives desktop applications and AI agents a small, stable, encrypted
+memory API without requiring them to embed a full OriginTrail DKG V10 node,
+Node.js runtime, or Oxigraph/RocksDB store. Local memory stays encrypted on disk
+(Windows DPAPI or Linux Secret Service / Argon2id) and only leaves the machine
+after an explicit `share` or `publish` request.
+
+## How it works
+
+```text
+  [Desktop App (Electron / .NET / Tauri)]   [Claude Code / Cursor]   [TS / Python App]
+                     |                                |                      |
+                     |                       (MCP stdio — 5 tools)           |
+                     |                                v                      |
+                     |                         [membridge-mcp]               |
+                     |                                |                      |
+                     +--------------------------------+----------------------+
+                                                      |
+                        127.0.0.1 Loopback HTTP (per-session Bearer Token)
+                        Exact Host validation + Origin allowlist
+                                                      v
+          +-------------------------------------------------------------------+
+          |                    membridged (Single Rust Daemon)                |
+          |  - Sole owner of encrypted SQLite3MC DB (WAL + FTS5 + Migrations) |
+          |  - Ed25519 Signed Baseline & Delta Snapshot Verifier              |
+          |  - Step-Resumable Outbox (create->write->finalize->share->publish)|
+          |  - Configurable --data-dir (off C:) + prune/VACUUM maintenance    |
+          +------------------------+---------------------------------+--------+
+                                   |                                 |
+                   (HTTPS Pull)    |                                 | (Explicit Opt-In)
+                                   v                                 v
+            [Static Signed .mbsnap CDN]                 [BYO DKG V10 Node / Remote Relay]
+            (0s local read, anti-rollback)              (Local 127.0.0.1:9200 or HTTPS)
+```
+
+- **0-second local reads:** Verified baseline and delta rules ship as Ed25519-signed
+  `.mbsnap` bundles and load offline in `<500ms` with zero DKG sync.
+- **Zero local RDF/RocksDB bloat:** Desktop users never replicate global paranets
+  on their laptop. High-frequency local events stay in encrypted SQLite with
+  explicit `membridged prune` retention and `VACUUM`.
+- **Optional DKG V10 uplift:** `share` (off-chain SWM, free) and `publish`
+  (on-chain VM, returns node UAL) run through a crash-safe resumable outbox
+  against a local or remote BYO DKG V10 node (`v10.1.3`).
 
 ## Status
 
